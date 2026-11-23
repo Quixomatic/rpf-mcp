@@ -164,28 +164,10 @@ export const TOOLS: Tool[] = [
     {
         name: 'lookup_api',
         description:
-            'API reference for a symbol, e.g. "useTableQuery", "components:card", "useServer". Returns the best matches and the top page.',
+            'Exact API reference (signature, params, return type, notes) from the API manifest: a hook or function ("useTableQuery", "@portal/runtime#useServer"), a host-kit module ("components:card", which lists its exports) or export ("components:card#CardTitle"), or a record component ("components:app/record-list"). Use before importing anything.',
         inputSchema: obj({ symbol: { type: 'string', minLength: 1, maxLength: 120 } }, ['symbol']),
         write: false,
-        run: async (c, a) => {
-            const [manifest, reference] = await Promise.all([
-                c.get<any[]>('/docs/search', { q: a.symbol, collection: 'api-manifest', limit: 5 }),
-                c.get<any[]>('/docs/search', { q: a.symbol, collection: 'reference', limit: 3 }),
-            ]);
-            let matches = [...manifest, ...reference];
-            // "components:card" / "@portal/runtime#useServer": retry with the last segment when the whole symbol misses.
-            const tail = String(a.symbol).split(/[:/#]/).filter(Boolean).pop() || '';
-            if (!matches.length && tail && tail !== a.symbol) {
-                const [m2, r2] = await Promise.all([
-                    c.get<any[]>('/docs/search', { q: tail, collection: 'api-manifest', limit: 5 }),
-                    c.get<any[]>('/docs/search', { q: tail, collection: 'reference', limit: 3 }),
-                ]);
-                matches = [...m2, ...r2];
-            }
-            const top = matches[0];
-            const page = top ? await c.get('/doc', { path: top.path, collection: top.collection }) : null;
-            return { matches, top: page };
-        },
+        run: (c, a) => c.get('/lookup', { symbol: a.symbol }),
     },
     {
         name: 'search_icons',

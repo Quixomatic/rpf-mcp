@@ -80,7 +80,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 }));
 
 function text(value: unknown, isError = false) {
-    return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }], isError };
+    // Compact JSON: tool results go straight into the model's context.
+    return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError };
 }
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -99,8 +100,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     }
     if (tool.write && config.forceDryRun) args.dryRun = true;
     try {
-        const result = await tool.run(client, args);
-        return text(tool.write && config.forceDryRun ? { forcedDryRun: true, ...(result as object) } : result);
+        const result: any = await tool.run(client, args);
+        // A real write already showed its diffs in the dry run: drop the hunks to keep the context small.
+        if (tool.write && result && result.dryRun === false && result.plan && Array.isArray(result.plan.files)) {
+            for (const f of result.plan.files) delete f.hunk;
+        }
+        return text(tool.write && config.forceDryRun ? { forcedDryRun: true, ...result } : result);
     } catch (e) {
         if (e instanceof ForgeError) {
             if (e.code === 'forge_mcp_disabled') blocked = e.message;

@@ -66,7 +66,13 @@ export class ForgeClient {
             if (res.status === 401)
                 throw new ForgeError(401, 'unauthenticated', 'The instance rejected the credentials (401)');
             if (res.status === 400 && e && /Requested URI does not represent any resource/.test(String(e.message)))
-                throw new ForgeError(404, 'forge_api_missing', 'The Forge API is not installed on this instance');
+                throw path === '/status'
+                    ? new ForgeError(404, 'forge_api_missing', 'The Forge API is not installed on this instance')
+                    : new ForgeError(
+                          404,
+                          'forge_route_missing',
+                          `The instance's Forge API has no ${path} route: update React Portal on the instance (this forge-mcp is newer)`
+                      );
             throw new ForgeError(
                 res.status,
                 (e && e.code) || `http_${res.status}`,
