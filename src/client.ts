@@ -1,0 +1,88 @@
+import type { Config } from './config.ts';
+
+/**
+ * Thin client for the instance's Forge API (/api/x_312987_portal/rp_forge). Every request carries
+ * X-RP-Client: forge-mcp, so the instance can switch the whole MCP channel off
+ * (x_312987_portal.forge.mcp.enabled). Calls run as the configured user: their Studio roles apply.
+ */
+
+export const API_BASE = '/api/x_312987_portal/rp_forge';
+
+export class ForgeError extends Error {
+    status: number;
+    code: string;
+    details: unknown;
+    constructor(status: number, code: string, message: string, details?: unknown) {
+        super(message);
+        this.status = status;
+        this.code = code;
+        this.details = details;
+    }
+}
+
+export class ForgeClient {
+    constructor(private config: Config) {}
+
+    private headers(json: boolean): Record<string, string> {
+        const h: Record<string, string> = { Accept: 'application/json', 'X-RP-Client': 'forge-mcp' };
+        if (json) h['Content-Type'] = 'application/json';
+        const c = this.config;
+        if (c.auth === 'bearer') h.Authorization = `Bearer ${c.token}`;
+        else if (c.auth === 'session') {
+            h.Cookie = c.cookie;
+            h['X-UserToken'] = c.userToken;
+        } else h.Authorization = `Basic ${Buffer.from(`${c.user}:${c.password}`).toString('base64')}`;
+        return h;
+    }
+
+    async request<T = any>(
+        method: 'GET' | 'POST',
+        path: string,
+        query?: Record<string, unknown>,
+        body?: unknown
+    ): Promise<T> {
+        const url = new URL(this.config.instance + API_BASE + path);
+        for (const [k, v] of Object.entries(query || {})) {
+            if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+        }
+        const res = await fetch(url, {
+            method,
+            headers: this.headers(body !== undefined),
+            body: body === undefined ? undefined : JSON.stringify(body),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(this.config.timeoutMs),
+        });
+        const text = await res.text();
+        let parsed: any = null;
+        try {
+            parsed = text ? JSON.parse(text) : null;
+        } catch {
+            // ServiceNow HTML error pages (wrong URL, login redirect) land here.
+        }
+        // Scripted REST wraps the handler's body in { result }; platform errors are { error, status }.
+        const envelope = parsed && typeof parsed === 'object' && 'result' in parsed ? parsed.result : parsed;
+        if (!res.ok) {
+            const e = (envelope && envelope.error) || (parsed && parsed.error) || null;
+            if (res.status === 401)
+                throw new ForgeError(401, 'unauthenticated', 'The instance rejected the credentials (401)');
+            if (res.status === 400 && e && /Requested URI does not represent any resource/.test(String(e.message)))
+                throw new ForgeError(404, 'forge_api_missing', 'The Forge API is not installed on this instance');
+            throw new ForgeError(
+                res.status,
+                (e && e.code) || `http_${res.status}`,
+                (e && (e.message || e.detail)) || `HTTP ${res.status}`,
+                e && e.details
+            );
+        }
+        if (!envelope) throw new ForgeError(502, 'bad_response', `Unexpected non-JSON response (HTTP ${res.status})`);
+        return (envelope.data !== undefined ? envelope.data : envelope) as T;
+    }
+
+    get<T = any>(path: string, query?: Record<string, unknown>): Promise<T> {
+        return this.request<T>('GET', path, query);
+    }
+
+    post<T = any>(path: string, body: unknown): Promise<T> {
+        return this.request<T>('POST', path, undefined, body);
+    }
+}

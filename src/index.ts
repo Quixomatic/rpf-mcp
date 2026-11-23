@@ -1,0 +1,115 @@
+#!/usr/bin/env bun
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import Ajv from 'ajv';
+import { loadConfig, configProblem } from './config.ts';
+import { ForgeClient, ForgeError } from './client.ts';
+import { TOOLS } from './tools.ts';
+
+/**
+ * Forge MCP server (stdio). Exposes the Forge tools to Claude Code / Claude Desktop and runs them against the
+ * instance's Forge API as the configured user. Logs go to stderr only (stdout is the MCP channel).
+ */
+
+const VERSION = '0.1.0';
+const config = loadConfig();
+const problem = configProblem(config);
+const client = new ForgeClient(config);
+const log = (msg: string) => process.stderr.write(`[forge-mcp] ${msg}\n`);
+
+/** Instance state, checked at startup and re-checked when a call is refused for being disabled. */
+let blocked = problem;
+
+async function checkStatus(): Promise<void> {
+    if (problem) return;
+    try {
+        const s: any = await client.get('/status');
+        if (!s.enabled) {
+            blocked = `Forge is disabled on this instance (${s.property || 'x_312987_portal.forge.mcp.enabled'} is not true). Ask an admin to enable it.`;
+        } else {
+            blocked = '';
+            log(
+                `connected to ${config.instance} as ${s.user} (author=${s.capabilities.author}, design=${s.capabilities.design})${config.forceDryRun ? ' [FORGE_DRY_RUN: every write is a dry run]' : ''}`
+            );
+        }
+    } catch (e) {
+        const err = e as ForgeError;
+        blocked =
+            err.code === 'forge_api_missing'
+                ? 'The Forge API is not installed on this instance (React Portal without Forge).'
+                : `Can't reach Forge on ${config.instance}: ${err.message}`;
+    }
+    if (blocked) log(blocked);
+}
+
+const ajv = new Ajv({ allErrors: true, strict: false });
+const validators = new Map(TOOLS.map((t) => [t.name, ajv.compile(t.inputSchema)]));
+
+const server = new Server(
+    { name: 'forge', version: VERSION },
+    {
+        capabilities: { tools: {} },
+        instructions: [
+            'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
+            'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
+            'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check.',
+            'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
+            'New portals are inactive drafts unless the user explicitly wants them live. Nothing is ever deleted: removals deactivate.',
+            config.forceDryRun
+                ? 'This server runs with FORGE_DRY_RUN: every write is a dry run, nothing is saved.'
+                : '',
+        ]
+            .filter(Boolean)
+            .join(' '),
+    }
+);
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: TOOLS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema as any,
+        annotations: {
+            readOnlyHint: !t.write,
+            destructiveHint: false,
+            idempotentHint: !t.write,
+            openWorldHint: false,
+        },
+    })),
+}));
+
+function text(value: unknown, isError = false) {
+    return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }], isError };
+}
+
+server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const tool = TOOLS.find((t) => t.name === req.params.name);
+    if (!tool) return text({ error: { code: 'unknown_tool', message: `No tool ${req.params.name}` } }, true);
+    if (blocked) await checkStatus();
+    if (blocked) return text({ error: { code: 'forge_unavailable', message: blocked } }, true);
+    const args: any = { ...(req.params.arguments || {}) };
+    const validate = validators.get(tool.name)!;
+    const valid = (validate as (data: unknown) => boolean)(args);
+    if (!valid) {
+        return text(
+            { error: { code: 'invalid_input', message: 'Input does not match the schema', details: validate.errors } },
+            true
+        );
+    }
+    if (tool.write && config.forceDryRun) args.dryRun = true;
+    try {
+        const result = await tool.run(client, args);
+        return text(tool.write && config.forceDryRun ? { forcedDryRun: true, ...(result as object) } : result);
+    } catch (e) {
+        if (e instanceof ForgeError) {
+            if (e.code === 'forge_mcp_disabled') blocked = e.message;
+            return text({ error: { status: e.status, code: e.code, message: e.message, details: e.details } }, true);
+        }
+        return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
+    }
+});
+
+await checkStatus();
+await server.connect(new StdioServerTransport());
+log(`ready (${TOOLS.length} tools)`);

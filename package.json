@@ -1,0 +1,26 @@
+{
+    "name": "@x-312987/forge-mcp",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Forge MCP: build React Portal portals and components from Claude Code / Claude Desktop through the instance's Forge API",
+    "type": "module",
+    "license": "UNLICENSED",
+    "bin": {
+        "forge-mcp": "src/index.ts"
+    },
+    "scripts": {
+        "start": "bun run src/index.ts",
+        "check": "bun run src/check.ts",
+        "test:smoke": "bun run test/smoke.ts",
+        "test:acceptance": "bun run test/acceptance.ts",
+        "typecheck": "bunx tsc --noEmit"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "1.32.2",
+        "ajv": "8.17.1"
+    },
+    "devDependencies": {
+        "@types/bun": "latest",
+        "typescript": "5.5.4"
+    }
+}
