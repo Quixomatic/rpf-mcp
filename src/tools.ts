@@ -293,7 +293,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_portal',
         description:
-            "Create a portal. It starts INACTIVE (a draft visitors cannot see) unless active:true is passed; only pass that when the user explicitly asked for a live portal. starter 'basic' starts from the instance's starter template portal: its theme, layout, settings, chrome (sidebar, header, sub-header, footer, notification bell, chat), menus, side panels and (starterPages, default true) its pages (home, list, form, notifications), branded with the new name. Prefer 'basic' unless the user wants a bare portal; theme / layout / settings passed here override the template's.",
+            "Create a portal as an INACTIVE draft (visitors can't see it; Studio users can preview it). Forge never publishes: tell the user to publish it in Studio's Portals activity. starter 'basic' starts from the instance's default template portal (property x_312987_portal.portal.default_template, normally Starter): its theme, layout, settings, chrome (sidebar, header, sub-header, footer, notification bell, chat), menus, side panels, page variants, view rules and (starterPages, default true) its pages, branded with the new name. starter 'none' makes an empty portal: the layout, one empty Home page and empty primary / footer / account menus. Prefer 'basic' unless the user wants an empty portal; theme / layout / settings passed here override the template's.",
         inputSchema: obj(
             {
                 name: { type: 'string', maxLength: 100 },
@@ -301,11 +301,11 @@ export const TOOLS: Tool[] = [
                 theme: THEME,
                 layout: LAYOUT,
                 settings: anyObject('Portal settings, e.g. { "contentWidth": "6xl" }'),
-                active: { type: 'boolean' },
                 starter: {
                     type: 'string',
                     enum: ['none', 'basic'],
-                    description: "'none' (default): a bare portal. 'basic': copy the starter template portal.",
+                    description:
+                        "'none' (default): an empty portal (one empty Home page, empty menus). 'basic': copy the default template portal.",
                 },
                 starterPages: {
                     type: 'boolean',
@@ -321,7 +321,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'update_portal',
         description:
-            "Change a portal's name, theme, default layout, home page or settings. active:true makes it live: only when the user asked.",
+            "Change a portal's name, theme, default layout, home page or settings. Forge can't publish a portal: publishing is done in Studio.",
         inputSchema: obj(
             {
                 portal: PORTAL,
@@ -330,7 +330,6 @@ export const TOOLS: Tool[] = [
                 layout: LAYOUT,
                 homePage: PAGE,
                 settings: anyObject('Replaces the portal settings object'),
-                active: { type: 'boolean' },
             },
             ['portal']
         ),
