@@ -119,7 +119,7 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 | `create_component` | write | New component with starter files |
 | `write_component_files` | write | Create / replace / delete files, compile, return diagnostics |
 | `edit_component_file` | write | Exact replacements in one file, compile |
-| `create_portal` / `update_portal` | write | Draft portal; name, theme, layout, home page, settings |
+| `create_portal` / `update_portal` | write | Draft portal; name, theme, layout, home page, settings. `starter: 'basic'` copies the starter template portal (chrome, menus, side panels and, with `starterPages` (default true), its pages; property `x_312987_portal.forge.starter_portal`) |
 | `create_theme` / `update_theme` | write | Tokens and stylesheet |
 | `create_page` / `update_page` | write | Pages (`active:false` removes) |
 | `place_component` / `update_placement` / `remove_placement` | write | Placements on pages, portal regions, panels, block zones |

@@ -293,7 +293,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_portal',
         description:
-            'Create a portal. It starts INACTIVE (a draft visitors cannot see) unless active:true is passed; only pass that when the user explicitly asked for a live portal.',
+            "Create a portal. It starts INACTIVE (a draft visitors cannot see) unless active:true is passed; only pass that when the user explicitly asked for a live portal. starter 'basic' starts from the instance's starter template portal: its theme, layout, settings, chrome (sidebar, header, sub-header, footer, notification bell, chat), menus, side panels and (starterPages, default true) its pages (home, list, form, notifications), branded with the new name. Prefer 'basic' unless the user wants a bare portal; theme / layout / settings passed here override the template's.",
         inputSchema: obj(
             {
                 name: { type: 'string', maxLength: 100 },
@@ -302,6 +302,16 @@ export const TOOLS: Tool[] = [
                 layout: LAYOUT,
                 settings: anyObject('Portal settings, e.g. { "contentWidth": "6xl" }'),
                 active: { type: 'boolean' },
+                starter: {
+                    type: 'string',
+                    enum: ['none', 'basic'],
+                    description: "'none' (default): a bare portal. 'basic': copy the starter template portal.",
+                },
+                starterPages: {
+                    type: 'boolean',
+                    description:
+                        "With starter 'basic': also copy the template's pages (default true). false = chrome, menus and global panels only.",
+                },
             },
             ['name', 'slug']
         ),

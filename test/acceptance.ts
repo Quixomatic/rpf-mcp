@@ -187,6 +187,37 @@ async function main(): Promise<void> {
         );
         if (p.ok) summarizePlan('create_portal', p.data.plan);
     }
+    // starter 'basic' (dry run only; never written): the plan copies the template's chrome, menus, panels and
+    // pages; starterPages false leaves pages (and the page-scoped panels and page menu items) out.
+    {
+        const s = await call(client, 'create_portal', {
+            name: 'Forge Starter Dry',
+            slug: 'forge-starter-dry',
+            starter: 'basic',
+            dryRun: true,
+        });
+        const tables = (s.ok ? s.data.plan.creates : []).map((c: any) => c.table);
+        const n = (t: string) => tables.filter((x: string) => x === 'x_312987_portal_' + t).length;
+        check(
+            "create_portal starter 'basic' dry run: pages, panels, menus, items, placements",
+            s.ok && s.data.dryRun === true && n('page') > 0 && n('panel') > 0 && n('menu') > 0 && n('placement') > 0,
+            s.data
+        );
+        if (s.ok) summarizePlan('create_portal starter', s.data.plan);
+        const bare = await call(client, 'create_portal', {
+            name: 'Forge Starter Dry',
+            slug: 'forge-starter-dry',
+            starter: 'basic',
+            starterPages: false,
+            dryRun: true,
+        });
+        const bareTables = (bare.ok ? bare.data.plan.creates : []).map((c: any) => c.table);
+        check(
+            'create_portal starterPages false: no pages, chrome still copied',
+            bare.ok && !bareTables.includes('x_312987_portal_page') && bareTables.includes('x_312987_portal_placement'),
+            bare.data
+        );
+    }
     if (!existingComponent.ok) {
         const c = await call(client, 'create_component', {
             name: 'Forge Test Card',
