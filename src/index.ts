@@ -1,11 +1,17 @@
 #!/usr/bin/env bun
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+    CallToolRequestSchema,
+    ListToolsRequestSchema,
+    ListPromptsRequestSchema,
+    GetPromptRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
 import Ajv from 'ajv';
 import { loadConfig, configProblem } from './config.ts';
 import { ForgeClient, ForgeError } from './client.ts';
 import { TOOLS } from './tools.ts';
+import { designThemePrompt } from './themes.ts';
 
 /**
  * Forge MCP server (stdio). Exposes the Forge tools to Claude Code / Claude Desktop and runs them against the
@@ -49,7 +55,7 @@ const validators = new Map(TOOLS.map((t) => [t.name, ajv.compile(t.inputSchema)]
 const server = new Server(
     { name: 'forge', version: VERSION },
     {
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, prompts: {} },
         instructions: [
             'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
             'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
@@ -78,6 +84,38 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         },
     })),
 }));
+
+// Prompts: guided workflows the user can pick in Claude (Studio Themes: design_theme).
+const PROMPTS = [
+    {
+        name: 'design_theme',
+        description:
+            'Design a React Portal theme (colors, fonts, radius; light and dark, contrast-safe) and create it with Forge.',
+        arguments: [
+            { name: 'brief', description: 'What the portal is for and the look you want', required: false },
+            { name: 'base', description: 'A theme or preset key to start from (optional)', required: false },
+        ],
+    },
+];
+
+server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: PROMPTS }));
+
+server.setRequestHandler(GetPromptRequestSchema, async (req) => {
+    if (req.params.name !== 'design_theme') throw new Error(`No prompt ${req.params.name}`);
+    const a: any = req.params.arguments || {};
+    return {
+        description: PROMPTS[0].description,
+        messages: [
+            {
+                role: 'user' as const,
+                content: {
+                    type: 'text' as const,
+                    text: designThemePrompt(String(a.brief || ''), a.base ? String(a.base) : undefined),
+                },
+            },
+        ],
+    };
+});
 
 function text(value: unknown, isError = false) {
     // Compact JSON: tool results go straight into the model's context.

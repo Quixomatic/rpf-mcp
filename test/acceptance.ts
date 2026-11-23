@@ -211,12 +211,87 @@ async function main(): Promise<void> {
             starterPages: false,
             dryRun: true,
         });
-        const bareTables = (bare.ok ? bare.data.plan.creates : []).map((c: any) => c.table);
+        const bareCreates = bare.ok ? bare.data.plan.creates : [];
+        const barePages = bareCreates.filter((c: any) => c.table === 'x_312987_portal_page');
         check(
-            'create_portal starterPages false: no pages, chrome still copied',
-            bare.ok && !bareTables.includes('x_312987_portal_page') && bareTables.includes('x_312987_portal_placement'),
+            'create_portal starterPages false: only an empty Home page, chrome still copied',
+            bare.ok &&
+                barePages.length === 1 &&
+                /empty, home page/.test(barePages[0].display) &&
+                bareCreates.some((c: any) => c.table === 'x_312987_portal_placement'),
             bare.data
         );
+    }
+    // The New portal wizard's sources (.plans/new-portal-wizard.md, P6 Forge parity). Dry runs only.
+    {
+        const tablesOf = (r: any) => (r.ok ? r.data.plan.creates : []).map((c: any) => c.table);
+        const count = (r: any, t: string) => tablesOf(r).filter((x: string) => x === 'x_312987_portal_' + t).length;
+        const copy = await call(client, 'create_portal', {
+            name: 'Forge Copy Dry',
+            slug: 'forge-copy-dry',
+            source: { kind: 'portal', portal: 'app' },
+            dryRun: true,
+        });
+        check(
+            "create_portal source 'portal' (app), pages off: one empty Home page, chrome and menus copied",
+            copy.ok &&
+                count(copy, 'page') === 1 &&
+                count(copy, 'placement') > 0 &&
+                count(copy, 'menu') > 0 &&
+                copy.data.plan.creates[0].fields.active === false,
+            copy.data
+        );
+        const picked = await call(client, 'create_portal', {
+            name: 'Forge Pick Dry',
+            slug: 'forge-pick-dry',
+            source: { kind: 'template', portal: 'starter' },
+            include: { pages: ['home', 'list'], menusOff: ['footer'] },
+            homePage: 'list',
+            roles: ['itil'],
+            dryRun: true,
+        });
+        const pickedMenus = (picked.ok ? picked.data.plan.creates : [])
+            .filter((c: any) => c.table === 'x_312987_portal_menu')
+            .map((c: any) => c.display);
+        check(
+            'create_portal include: 2 of the template pages, footer menu left out, roles set',
+            picked.ok &&
+                count(picked, 'page') === 2 &&
+                !pickedMenus.some((d: string) => / footer$/.test(d)) &&
+                picked.data.plan.creates[0].fields.roles === 'itil',
+            picked.data
+        );
+        if (picked.ok) summarizePlan('create_portal include', picked.data.plan);
+        const empty = await call(client, 'create_portal', {
+            name: 'Forge Empty Dry',
+            slug: 'forge-empty-dry',
+            source: { kind: 'empty' },
+            dryRun: true,
+        });
+        check(
+            "create_portal source 'empty': one Home page and three menus, no widgets",
+            empty.ok && count(empty, 'page') === 1 && count(empty, 'menu') === 3 && count(empty, 'placement') === 0,
+            empty.data
+        );
+        const notTemplate = await call(client, 'create_portal', {
+            name: 'Forge Bad Dry',
+            slug: 'forge-bad-dry',
+            source: { kind: 'template', portal: 'crm' },
+            dryRun: true,
+        });
+        check(
+            "create_portal source 'template' with a non-template portal is refused",
+            !notTemplate.ok,
+            notTemplate.data
+        );
+        const badRoute = await call(client, 'create_portal', {
+            name: 'Forge Bad Dry',
+            slug: 'forge-bad-dry',
+            source: { kind: 'template' },
+            include: { pages: ['no-such-page'] },
+            dryRun: true,
+        });
+        check('create_portal include.pages with an unknown route is refused', !badRoute.ok, badRoute.data);
     }
     if (!existingComponent.ok) {
         const c = await call(client, 'create_component', {

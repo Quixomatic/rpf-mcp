@@ -120,10 +120,18 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 | `write_component_files` | write | Create / replace / delete files, compile, return diagnostics |
 | `edit_component_file` | write | Exact replacements in one file, compile |
 | `create_portal` / `update_portal` | write | Draft portal; name, theme, layout, home page, settings. `starter: 'basic'` copies the starter template portal (chrome, menus, side panels and, with `starterPages` (default true), its pages; property `x_312987_portal.forge.starter_portal`) |
-| `create_theme` / `update_theme` | write | Tokens and stylesheet |
+| `create_theme` / `update_theme` | write | Tokens (flat, or `{ light, dark }`) and stylesheet. `create_theme` takes `from`: a theme / preset key, `{ color, tint?, contrast?, radius?, sans?, serif?, mono? }` (a full contrast-safe palette, made locally with Studio's color code) or `{ css }` (shadcn theme CSS or JSON); the result lists contrast pairs below target |
 | `create_page` / `update_page` | write | Pages (`active:false` removes) |
 | `place_component` / `update_placement` / `remove_placement` | write | Placements on pages, portal regions, panels, block zones |
 | `set_menu` | write | Declare a whole menu (unlisted items deactivated) |
+
+## Prompts
+
+| Prompt | What |
+|---|---|
+| `design_theme` | Arguments `brief` (what the portal is for, the look) and `base` (a theme or preset key, optional). Guides Claude through designing a contrast-safe theme with the curated fonts and creating it with `create_theme` (dry run first). |
+
+The color helpers (`src/themes.ts`) import the host's `packages/portal-host/src/runtime/color.js` (culori from `packages/portal-host/node_modules`): run `pnpm install` in `packages/portal-host` once.
 
 ## Acceptance test
 

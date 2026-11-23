@@ -1,4 +1,5 @@
 import type { ForgeClient } from './client.ts';
+import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
  * The Forge tool registry (.plans/studio-ai-builder.md §14.2, adapted for MCP): Claude Code / Desktop ask
@@ -293,19 +294,80 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_portal',
         description:
-            "Create a portal as an INACTIVE draft (visitors can't see it; Studio users can preview it). Forge never publishes: tell the user to publish it in Studio's Portals activity. starter 'basic' starts from the instance's default template portal (property x_312987_portal.portal.default_template, normally Starter): its theme, layout, settings, chrome (sidebar, header, sub-header, footer, notification bell, chat), menus, side panels, page variants, view rules and (starterPages, default true) its pages, branded with the new name. starter 'none' makes an empty portal: the layout, one empty Home page and empty primary / footer / account menus. Prefer 'basic' unless the user wants an empty portal; theme / layout / settings passed here override the template's.",
+            "Create a portal as an INACTIVE draft (visitors can't see it; Studio users can preview it). Forge never publishes: tell the user to publish it in Studio's Portals activity. Same choices as Studio's New portal wizard: source { kind: 'template' } copies a template portal (default: the instance's default template, normally Starter) with everything, pages included; { kind: 'portal', portal } copies any portal's layout, theme, chrome, side panels and menus, and its pages only with include.pages; { kind: 'empty' } is the layout, one empty Home page and empty menus. include narrows the copy: pages ('all', 'none' or a list of the source's routes), panels (side panel keys to keep), menusOff (menu keys to leave out), variants / viewRules / criteria (default true). Menu items that point at pages or panels that aren't copied are left out; widgets that link to them are listed as warnings (never rewritten). Always dry-run first and show the plan. The older starter 'basic' / starterPages still work (= source template). theme / layout / settings override the source's; themeCopy makes an editable copy of the theme for this portal.",
         inputSchema: obj(
             {
                 name: { type: 'string', maxLength: 100 },
                 slug: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{1,39}$' },
+                description: { type: 'string', maxLength: 1000 },
+                source: {
+                    type: 'object',
+                    additionalProperties: false,
+                    description:
+                        "Where it starts from (wins over starter). portal: a slug or sys_id (a template for kind 'template', any portal for kind 'portal').",
+                    properties: {
+                        kind: { type: 'string', enum: ['template', 'portal', 'empty'] },
+                        portal: { type: 'string', maxLength: 64 },
+                    },
+                    required: ['kind'],
+                },
+                include: {
+                    type: 'object',
+                    additionalProperties: false,
+                    description: 'What to copy from the source',
+                    properties: {
+                        pages: {
+                            description:
+                                "'all', 'none' or the source's page routes to keep (e.g. [\"home\", \"list\"])",
+                            oneOf: [
+                                { type: 'string', enum: ['all', 'none'] },
+                                { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 200 },
+                            ],
+                        },
+                        panels: {
+                            type: 'array',
+                            items: { type: 'string', maxLength: 60 },
+                            description: 'Side panel keys to keep',
+                        },
+                        menusOff: {
+                            type: 'array',
+                            items: { type: 'string', maxLength: 60 },
+                            description: 'Menu keys to leave out',
+                        },
+                        variants: { type: 'boolean' },
+                        viewRules: { type: 'boolean' },
+                        criteria: {
+                            type: 'boolean',
+                            description: "Copy the copied records' user criteria (default true)",
+                        },
+                    },
+                },
+                homePage: { type: 'string', maxLength: 120, description: "A copied page's route to be the home page" },
+                roles: {
+                    type: 'array',
+                    items: { type: 'string', maxLength: 100 },
+                    description: 'Audience roles (replaces the source’s; [] = every signed-in user)',
+                },
+                brand: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                        icon: { type: 'string', maxLength: 60, description: 'Lucide icon name for the sidebar brand' },
+                        logo: { type: 'string', maxLength: 400, description: 'Logo URL (https:// or /…)' },
+                    },
+                },
                 theme: THEME,
+                themeCopy: {
+                    type: 'boolean',
+                    description: 'Make an editable copy of the theme (or the source’s) for this portal',
+                },
                 layout: LAYOUT,
                 settings: anyObject('Portal settings, e.g. { "contentWidth": "6xl" }'),
                 starter: {
                     type: 'string',
                     enum: ['none', 'basic'],
                     description:
-                        "'none' (default): an empty portal (one empty Home page, empty menus). 'basic': copy the default template portal.",
+                        "Older switch (source wins): 'none' (default) = an empty portal; 'basic' = the default template.",
                 },
                 starterPages: {
                     type: 'boolean',
@@ -339,18 +401,58 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_theme',
         description:
-            'Create a theme from design tokens (CSS variable values, e.g. { "--primary": "oklch(0.55 0.2 260)" }) and an optional stylesheet.',
+            'Create a theme. tokens: CSS variable values, flat (light only) or { light, dark } (e.g. { "light": { "primary": "oklch(0.55 0.2 260)" } }). from (optional) gives a starting point that `tokens` are laid over: a theme or preset key ("ocean-breeze"), { color: "<brand color>", tint?: "neutral"|"tinted", contrast?: "AA"|"AAA", radius?, sans?, serif?, mono? } for a full contrast-safe palette, or { css: "<shadcn :root / .dark CSS or JSON>" } to import. The result lists any contrast pairs below target. Use the design_theme prompt for the full guide.',
         inputSchema: obj(
             {
                 key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{1,39}$' },
                 name: { type: 'string', maxLength: 80 },
-                tokens: anyObject('CSS variable name → value (strings)'),
+                tokens: anyObject('CSS variable name → value (strings); flat = light, or { light, dark }'),
+                from: {
+                    description: 'Starting point: a theme / preset key, { color, … } or { css }',
+                    oneOf: [
+                        { type: 'string', minLength: 1, maxLength: 120 },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            required: ['color'],
+                            properties: {
+                                color: { type: 'string', maxLength: 80 },
+                                tint: { enum: ['neutral', 'tinted'] },
+                                contrast: { enum: ['AA', 'AAA'] },
+                                radius: { type: 'string', maxLength: 20 },
+                                sans: { type: 'string', maxLength: 200 },
+                                serif: { type: 'string', maxLength: 200 },
+                                mono: { type: 'string', maxLength: 200 },
+                            },
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            required: ['css'],
+                            properties: { css: { type: 'string', maxLength: 100000 } },
+                        },
+                    ],
+                },
                 stylesheet: { type: 'string' },
             },
-            ['key', 'name', 'tokens']
+            ['key', 'name']
         ),
         write: true,
-        run: write('create_theme'),
+        run: async (client: ForgeClient, args: any) => {
+            const from = args.from;
+            if (!from || typeof from === 'string') {
+                // A theme / preset key: the instance copies it (or plain tokens).
+                return client.post('/write/create_theme', args);
+            }
+            // A brand color or pasted CSS: tokens are made here (Studio's color code), then sent.
+            const base: ThemeTokens = from.color ? tokensFromColor(from) : tokensFromCss(from.css);
+            const tokens = layTokens(base, args.tokens);
+            const body = { ...args, tokens };
+            delete body.from;
+            const result: any = await client.post('/write/create_theme', body);
+            const notes = contrastSummary(tokens);
+            return { ...result, contrast: notes.length ? notes : 'every pair meets its target' };
+        },
     },
     {
         name: 'update_theme',
