@@ -24,8 +24,24 @@ export interface InstanceState {
     /** Files and units whose base content is unknown (.forge/base/ rebuilt without them): status can't tell sides. */
     unknownBase?: string[];
     records: Record<string, ManifestRecord>;
+    /** workspace_rename: local renames not pushed yet (rename.ts); dropped once the instance has the new key. */
+    renames?: Rename[];
     images: Record<string, { id: string; scope: string; sha256: string; size: number; modCount: number }>;
     dependencies: Record<string, { id: string; scope: string; revision: number; build: string }>;
+}
+
+/** A local rename of a structure record (rename.ts): push updates the record by sys_id. */
+export interface Rename {
+    /** Natural keys, old and new (the old one as the instance and the base still have it). */
+    from: string;
+    to: string;
+    /** The record's sys_id and table. */
+    id: string;
+    table: string;
+    /** The identity field on the instance and the value it gets (done when the instance has it). */
+    field: string;
+    value: string;
+    at: string;
 }
 
 export interface Manifest {

@@ -12,6 +12,7 @@ import { loadConfig, configProblem } from './config.ts';
 import { ForgeClient, ForgeError } from './client.ts';
 import { TOOLS } from './tools.ts';
 import { designThemePrompt } from './themes.ts';
+import { knownWorkspaces, remoteWriteWarning } from './workspace/remote.ts';
 
 /**
  * Forge MCP server (stdio). Exposes the Forge tools to Claude Code / Claude Desktop and runs them against the
@@ -124,6 +125,34 @@ function text(value: unknown, isError = false) {
     return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError };
 }
 
+/**
+ * Local workspaces (.plans/forge-local-workspace.md §8): get_context and list_portals name them, and a remote
+ * write to a portal that has one says so (the change becomes an instance change for workspace_status).
+ */
+function decorate(name: string, write: boolean, args: any, result: any): void {
+    if (!result || typeof result !== 'object') return;
+    try {
+        if (name === 'get_context' || name === 'list_portals') {
+            const ws = knownWorkspaces(config.instance);
+            if (!ws.length) return;
+            if (name === 'get_context')
+                result.workspaces = ws.map((w) => ({ portal: w.portal.slug, dir: w.label, app: w.app }));
+            const list = Array.isArray(result) ? result : Array.isArray(result.portals) ? result.portals : null;
+            if (list)
+                for (const p of list) {
+                    const w = ws.find((x) => x.portal.id === p.id || x.portal.slug === p.slug);
+                    if (w && p && typeof p === 'object') p.workspace = w.label;
+                }
+            return;
+        }
+        if (!write) return;
+        const warn = remoteWriteWarning(config.instance, name, args, result);
+        if (warn) result.workspace = warn;
+    } catch (e) {
+        log(`workspace lookup failed: ${(e as Error).message}`);
+    }
+}
+
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const tool = TOOLS.find((t) => t.name === req.params.name);
     if (!tool) return text({ error: { code: 'unknown_tool', message: `No tool ${req.params.name}` } }, true);
@@ -145,6 +174,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         if (tool.write && result && result.dryRun === false && result.plan && Array.isArray(result.plan.files)) {
             for (const f of result.plan.files) delete f.hunk;
         }
+        decorate(tool.name, tool.write, args, result);
         return text(tool.write && config.forceDryRun ? { forcedDryRun: true, ...result } : result);
     } catch (e) {
         if (e instanceof ForgeError) {

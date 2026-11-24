@@ -106,6 +106,43 @@ export class ForgeClient {
         return (envelope.data !== undefined ? envelope.data : envelope) as T;
     }
 
+    /**
+     * Read-only Table API rows (GET /api/now/table/<table>), paged, raw values. Only for diagnostics the Forge
+     * API has no read for (workspace_check updateSet: sys_update_xml); the platform's ACLs apply (reading
+     * update sets needs admin).
+     */
+    async tableRead(table: string, query: string, fields: string[], max = 20000): Promise<Record<string, string>[]> {
+        const out: Record<string, string>[] = [];
+        const page = 1000;
+        for (let offset = 0; offset < max; offset += page) {
+            const url = new URL(this.config.instance + '/api/now/table/' + table);
+            url.searchParams.set('sysparm_query', query);
+            url.searchParams.set('sysparm_fields', fields.join(','));
+            url.searchParams.set('sysparm_limit', String(page));
+            url.searchParams.set('sysparm_offset', String(offset));
+            url.searchParams.set('sysparm_exclude_reference_link', 'true');
+            const res = await fetch(url, {
+                method: 'GET',
+                headers: this.headers(false),
+                redirect: 'manual',
+                signal: AbortSignal.timeout(this.config.timeoutMs),
+            });
+            if (res.status === 401)
+                throw new ForgeError(401, 'unauthenticated', 'The instance rejected the credentials (401)');
+            if (!res.ok)
+                throw new ForgeError(
+                    res.status,
+                    `http_${res.status}`,
+                    `Table API read of ${table} failed (HTTP ${res.status}${res.status === 403 ? ': the user may not read it' : ''})`
+                );
+            const body: any = await res.json().catch(() => null);
+            const rows: Record<string, string>[] = (body && body.result) || [];
+            out.push(...rows);
+            if (rows.length < page) break;
+        }
+        return out;
+    }
+
     get<T = any>(path: string, query?: Record<string, unknown>): Promise<T> {
         return this.request<T>('GET', path, query);
     }

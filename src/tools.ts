@@ -4,6 +4,8 @@ import { status as workspaceStatus } from './workspace/status.ts';
 import { diff as workspaceDiff } from './workspace/diff.ts';
 import { resolveEntries as workspaceResolve } from './workspace/resolve.ts';
 import { push as workspacePush } from './workspace/push.ts';
+import { check as workspaceCheck } from './workspace/check.ts';
+import { rename as workspaceRename } from './workspace/rename.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
@@ -1110,6 +1112,55 @@ TOOLS.push({
     write: false,
     localWrite: true,
     run: (client, args) => workspaceResolve(client, args),
+});
+
+TOOLS.push({
+    name: 'workspace_rename',
+    description:
+        'Rename a record of a local workspace so a push updates the existing record (same sys_id) instead of creating a new one and leaving the old one. Local only (portal.mjs, the manifest; the instance is untouched until workspace_push). Structure: from / to are workspace_status keys of the same kind and parent: page:<route> (references follow: home, menu items, panel pages, view rules), variant:<route>#<key>, panel:<key> (menu items and default panels follow), menu:<key>, item:<menu>/…/<label>, placement:<owner>/<key> (a keyless legacy placement gets a key). Status then shows the rename as one local change. Components (component:<ns>/<key>): the instance fixes namespace and key after insert, so the folder is copied to the new key (a create on push), the workspace is pointed at it (portal.mjs component references, import specifiers in the workspace code) and the old component.json gets "active": false (a deactivation on push; nothing is deleted).',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            from: {
+                type: 'string',
+                minLength: 3,
+                maxLength: 300,
+                description: 'The current key, e.g. "page:pipeline"',
+            },
+            to: { type: 'string', minLength: 3, maxLength: 300, description: 'The new key, e.g. "page:deals"' },
+        },
+        ['workspace', 'from', 'to']
+    ),
+    write: false,
+    localWrite: true,
+    run: (_client, args) => workspaceRename(args),
+});
+
+TOOLS.push({
+    name: 'workspace_check',
+    description:
+        "Everything a workspace_push would run into, in one report, without writing to the instance: the three-way status (conflicts, conflict markers), Prettier on every changed file, a lint of component code (compiler reserved names exports / module / require; responsive display variants that lose to later widget sheets), optional tsc (tsc: true; .forge/tsconfig.json over the host's runtime and kit types, informational), the instance compiling every changed component with the new files (nothing saved; new components compile on push), and the push dry run itself (references, regions, counters, scope; its planHash can be pushed directly, the same as workspace_push { dryRun: true }). updateSet: true also checks that every record the portal needs (records, criteria links, components, source files, theme, images, plus builds, build assets and deps and the release) is captured in the workspace's update set (needs read access to sys_update_xml, normally admin). ok is true when nothing would stop a push or leave the set incomplete.",
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            force: { type: 'boolean', description: 'Check the force push plan instead of the default one' },
+            removeFiles: {
+                type: 'array',
+                maxItems: 50,
+                items: { type: 'string', maxLength: 300 },
+                description: 'As workspace_push removeFiles',
+            },
+            tsc: { type: 'boolean', description: 'Also run tsc --noEmit over the workspace components (slower)' },
+            updateSet: {
+                type: 'boolean',
+                description: "Also check the update set's coverage of everything the portal needs",
+            },
+        },
+        ['workspace']
+    ),
+    write: false,
+    localWrite: true,
+    run: (client, args) => workspaceCheck(client, args),
 });
 
 /** Every write tool gets dryRun in its schema; the instance writes (not switch_app) also take app. */

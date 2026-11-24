@@ -91,10 +91,18 @@ export interface Decomposed {
 
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
-/** Every unit of a portal definition (what portal.mjs exports). */
-export function decompose(def: any): Decomposed {
+/**
+ * Every unit of a portal definition (what portal.mjs exports).
+ *
+ * aliases (workspace_rename, rename.ts): natural key → the key it goes by. A record renamed locally but not
+ * pushed yet still has its old identity on the instance and in the base; decomposing those trees with the
+ * aliases keys the record (and everything keyed under it: variants, placements, items, criteria) by its new
+ * key, while its own value keeps the old identity, so status shows exactly the rename as a local change.
+ */
+export function decompose(def: any, aliases?: Map<string, string> | null): Decomposed {
     const units = new Map<string, Unit>();
     const duplicates: string[] = [];
+    const al = (k: string) => (aliases && aliases.get(k)) || k;
     const add = (u: Omit<Unit, 'hash'>) => {
         if (units.has(u.key)) {
             duplicates.push(u.key);
@@ -140,7 +148,8 @@ export function decompose(def: any): Decomposed {
                 counts[base] = (counts[base] || 0) + 1;
                 k = `${base}#${counts[base]}`;
             }
-            const key = `placement:${owner}/${k}`;
+            const key = al(`placement:${owner}/${k}`);
+            k = key.slice(`placement:${owner}/`.length) || k;
             node('placement', key, parent, slot, w, list);
             crit(w, key, key.slice('placement:'.length));
             if (w.children && typeof w.children === 'object' && !Array.isArray(w.children))
@@ -152,10 +161,10 @@ export function decompose(def: any): Decomposed {
         for (const it of list) {
             if (!it || typeof it !== 'object') continue;
             const label = it.type === 'separator' ? `~separator@${it.order}` : (it.label ?? '');
-            const key = `item:${path}/${label}`;
+            const key = al(`item:${path}/${label}`);
             node('item', key, parent, slot, it, list);
             crit(it, key, key);
-            items(arr(it.children), `${path}/${label}`, key, 'children');
+            items(arr(it.children), key.slice('item:'.length), key, 'children');
         }
     };
 
@@ -165,13 +174,14 @@ export function decompose(def: any): Decomposed {
     placements(arr(def.portalWidgets), 'portal', root, 'portalWidgets', null, '', {});
     const pages = arr(def.pages);
     for (const p of pages) {
-        const pk = `page:${p.route}`;
+        const pk = al(`page:${p.route}`);
+        const route = pk.slice('page:'.length);
         node('page', pk, root, 'pages', p, pages);
         crit(p, pk, pk);
         placements(arr(p.widgets), pk, pk, 'widgets', null, '', {});
         const variants = arr(p.variants);
         for (const v of variants) {
-            const vk = `variant:${p.route}#${v.key}`;
+            const vk = al(`variant:${route}#${v.key}`);
             node('variant', vk, pk, 'variants', v, variants);
             crit(v, vk, vk);
             placements(arr(v.widgets), vk, vk, 'widgets', null, '', {});
@@ -179,16 +189,16 @@ export function decompose(def: any): Decomposed {
     }
     const panels = arr(def.panels);
     for (const p of panels) {
-        const k = `panel:${p.key}`;
+        const k = al(`panel:${p.key}`);
         node('panel', k, root, 'panels', p, panels);
         crit(p, k, k);
         placements(arr(p.widgets), k, k, 'widgets', null, '', {});
     }
     const menus = arr(def.menus);
     for (const m of menus) {
-        const k = `menu:${m.key}`;
+        const k = al(`menu:${m.key}`);
         node('menu', k, root, 'menus', m, menus);
-        items(arr(m.items), m.key, k, 'items');
+        items(arr(m.items), k.slice('menu:'.length), k, 'items');
     }
     const rules = arr(def.viewRules);
     for (const r of rules) {
@@ -233,6 +243,8 @@ export function isIgnored(key: string, ignore: string[]): boolean {
 
 export interface Doc {
     root: any;
+    /** Key aliases of renames not pushed yet (decompose): base and instance trees only. */
+    aliases?: Map<string, string> | null;
 }
 
 function containerFor(parentNode: any, slot: string, create: boolean): any[] | null {
@@ -325,7 +337,7 @@ export type SetResult = 'unchanged' | 'replaced' | 'moved' | 'inserted' | 'remov
  * its children are set. Returns 'orphan' when the parent isn't in doc yet (set parents first).
  */
 export function setUnit(doc: Doc, key: string, src: Unit | null): SetResult {
-    const t = decompose(doc.root).units.get(key) || null;
+    const t = decompose(doc.root, doc.aliases).units.get(key) || null;
     if (!src) {
         if (!t) return 'unchanged';
         if (t.kind === 'portal') throw new Error('The portal itself cannot be removed');
@@ -335,7 +347,7 @@ export function setUnit(doc: Doc, key: string, src: Unit | null): SetResult {
     }
     if (t && t.hash === src.hash) return 'unchanged';
     if (src.kind === 'criteria') {
-        const owner = decompose(doc.root).units.get(src.parent!);
+        const owner = decompose(doc.root, doc.aliases).units.get(src.parent!);
         if (!owner) return 'orphan';
         owner.node[src.slot] = clone(src.value);
         return t ? 'replaced' : 'inserted';
@@ -361,7 +373,7 @@ export function setUnit(doc: Doc, key: string, src: Unit | null): SetResult {
         t.container[t.container.indexOf(t.node)] = n;
         return 'replaced';
     }
-    const parent = decompose(doc.root).units.get(src.parent!);
+    const parent = decompose(doc.root, doc.aliases).units.get(src.parent!);
     if (!parent) return 'orphan';
     if (t) removeFromContainer(t);
     insertSorted(containerFor(parent.node, src.slot, true)!, n, src.slot);

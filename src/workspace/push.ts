@@ -12,6 +12,7 @@ import {
     recordOfPath,
     report,
     snapRecordFor,
+    workspaceDir,
     type Analysis,
     type Entry,
 } from './status.ts';
@@ -170,6 +171,26 @@ function writePending(dir: string, p: Pending | null): void {
     const f = join(ensureForgeDir(dir), 'push-pending.json');
     if (!p) rmSync(f, { force: true });
     else writeFileSync(f, JSON.stringify(p, null, 2), 'utf8');
+}
+
+/**
+ * What a push still owes if it stops part way: every chunk's compiles and the last chunk's instance CSS, with
+ * components created by this push resolved to the sys_ids the chunks returned so far (ids: op key → sys_id).
+ * A new component no chunk has returned yet wasn't created, so nothing is owed for it.
+ */
+export function pendingAfter(bodies: ChunkBody[], ids: Record<string, string>, since: string): Pending {
+    const resolve = (c: string): string | null => {
+        if (c.startsWith('@')) return ids[c.slice(1)] || null;
+        if (c.startsWith('component:')) return ids[c] || null;
+        return c;
+    };
+    const uniq = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+    const last = bodies[bodies.length - 1];
+    return {
+        compile: uniq(bodies.flatMap((b) => b.compile).map(resolve)),
+        css: uniq(((last && last.finalize) || { css: [] as string[] }).css.map(resolve)),
+        since,
+    };
 }
 
 /* ---------------- Building the payload ---------------- */
@@ -376,6 +397,11 @@ function buildPayload(a: Analysis, selected: Entry[], args: PushArgs, force: boo
                 continue;
             }
             const bytes = readFileSync(join(a.dir, e.id));
+            const unsafe = svgProblem(name, bytes);
+            if (unsafe) {
+                out.problems.push(`${e.id}: ${unsafe}`);
+                continue;
+            }
             const im = a.snap.images.find((x) => x.name === name);
             const ext = (name.split('.').pop() || '').toLowerCase();
             if (!CONTENT_TYPES[ext]) {
@@ -634,6 +660,32 @@ function themeOps(
     out.pushed.push(...entries.map((e) => e.id));
 }
 
+/**
+ * SVGs that can run script or fetch something are refused (the instance's global helper refuses them too; this
+ * says so before the push): script, event handlers, javascript: / data:text URLs, foreignObject, embeds,
+ * external references, @import, DOCTYPE / ENTITY.
+ */
+const SVG_DANGER: [RegExp, string][] = [
+    [/<\s*script/i, '<script>'],
+    [/\son[a-z]+\s*=/i, 'an on* event attribute'],
+    [/javascript\s*:/i, 'a javascript: URL'],
+    [/data\s*:\s*text/i, 'a data:text URL'],
+    [/<\s*foreignObject/i, '<foreignObject>'],
+    [/<\s*(iframe|embed|object)\b/i, 'an embedded frame or object'],
+    [/(xlink:)?href\s*=\s*["']?\s*(https?:|\/\/|file:)/i, 'an external href'],
+    [/url\(\s*["']?\s*(https?:|\/\/|file:)/i, 'an external url()'],
+    [/@import/i, '@import'],
+    [/<!\s*(DOCTYPE|ENTITY)/i, 'a DOCTYPE / ENTITY declaration'],
+];
+
+export function svgProblem(name: string, bytes: Uint8Array): string {
+    if (!/\.svg$/i.test(name)) return '';
+    const text = Buffer.from(bytes).toString('utf8');
+    for (const [re, what] of SVG_DANGER)
+        if (re.test(text)) return `SVG holds ${what}: the instance refuses SVGs that can run script or fetch`;
+    return '';
+}
+
 const size = (f: Record<string, string>) => Object.values(f).reduce((n, v) => n + v.length, 0);
 
 /* ---------------- Chunks ---------------- */
@@ -740,14 +792,19 @@ function chunkSummary(p: any): Record<string, unknown> {
         deactivates: p.deactivates,
         deletes: p.deletes,
         compile: p.compile,
+        checks: p.checks,
         warnings: p.warnings,
     };
 }
 
-async function dryRunChunks(client: ForgeClient, bodies: ChunkBody[]): Promise<any[]> {
+async function dryRunChunks(client: ForgeClient, bodies: ChunkBody[], check = false): Promise<any[]> {
     const plans: any[] = [];
     for (const body of bodies) {
-        const res: any = await client.post('/write/apply_workspace', { ...body, dryRun: true });
+        const res: any = await client.post('/write/apply_workspace', {
+            ...body,
+            dryRun: true,
+            ...(check ? { check: true } : {}),
+        });
         plans.push(res.plan);
     }
     return plans;
@@ -758,7 +815,7 @@ const overallHash = (hashes: string[], fp: string, force: boolean) =>
 
 export async function push(client: ForgeClient, args: PushArgs): Promise<Record<string, unknown>> {
     const started = Date.now();
-    const a0dir = (await import('./status.ts')).workspaceDir(args.workspace);
+    const a0dir = workspaceDir(args.workspace);
     return withLock(a0dir, async () => {
         if (args.dryRun === false || (args.dryRun === undefined && args.planHash))
             return realPush(client, args, a0dir, started);
@@ -766,8 +823,30 @@ export async function push(client: ForgeClient, args: PushArgs): Promise<Record<
     });
 }
 
-async function dryPush(client: ForgeClient, args: PushArgs, started: number): Promise<Record<string, unknown>> {
-    const a = await analyze(args.workspace, client, { full: true });
+export interface DryOptions {
+    /** An analysis already made (workspace_check). */
+    analysis?: Analysis;
+    /** Also compile every updated component on the instance (apply_workspace check: true; nothing saved). */
+    check?: boolean;
+}
+
+/** The dry run alone, under the push lock (workspace_check): saves .forge/last-plan.json like any dry run. */
+export function dryRunPush(
+    client: ForgeClient,
+    args: PushArgs,
+    opts: DryOptions = {}
+): Promise<Record<string, unknown>> {
+    const dir = opts.analysis ? opts.analysis.dir : workspaceDir(args.workspace);
+    return withLock(dir, () => dryPush(client, args, Date.now(), opts));
+}
+
+async function dryPush(
+    client: ForgeClient,
+    args: PushArgs,
+    started: number,
+    opts: DryOptions = {}
+): Promise<Record<string, unknown>> {
+    const a = opts.analysis || (await analyze(args.workspace, client, { full: true }));
     const rep: any = report(a);
     const force = !!args.force;
     if (!a.snap.updateSets.some((s) => s.id === a.inst.updateSet.id))
@@ -806,7 +885,7 @@ async function dryPush(client: ForgeClient, args: PushArgs, started: number): Pr
                 });
     const pending = readPending(a.dir);
     const bodies = chunks(a, b, args, pending);
-    const plans = await dryRunChunks(client, bodies);
+    const plans = await dryRunChunks(client, bodies, !!opts.check);
     const fp = fingerprint(a.dir);
     const hashes = plans.map((p) => p.hash);
     const planHash = overallHash(hashes, fp, force);
@@ -928,10 +1007,11 @@ async function realPush(
         cpSync(ow, overwritten, { recursive: true });
     }
 
-    // Compiles and CSS still owed if a later chunk fails (the next push finishes them).
-    const compile = bodies.flatMap((b) => b.compile).filter((c) => !c.startsWith('@'));
-    const css = (bodies[bodies.length - 1].finalize || { css: [] }).css.filter((c) => !c.startsWith('component:'));
-    writePending(dir, { compile, css, since: new Date().toISOString() });
+    // Compiles and CSS still owed if a later chunk fails (the next push finishes them). Components this push
+    // creates are named '@component:<uid>' / 'component:<uid>' until a chunk returns their sys_ids.
+    const owed = { since: new Date().toISOString(), ids: {} as Record<string, string> };
+    const savePending = () => writePending(dir, pendingAfter(bodies, owed.ids, owed.since));
+    savePending();
 
     const results: unknown[] = [];
     for (let i = 0; i < bodies.length; i++) {
@@ -942,12 +1022,37 @@ async function realPush(
                 planHash: saved.chunks[i].hash,
             });
             results.push(res.result);
+            Object.assign(owed.ids, (res.result && res.result.ids) || {});
+            savePending();
         } catch (e) {
             const err = e as ForgeError;
+            // A chunk that failed after some writes names what it wrote (details.ids): owed too.
+            const d: any = err.details;
+            if (d && d.ids && typeof d.ids === 'object') {
+                Object.assign(owed.ids, d.ids);
+                savePending();
+            }
+            // What did get written now equals the files: its base moves to the instance, so later local edits
+            // of it read as local changes (not conflicts against an unknown base).
+            let rebased = 0;
+            try {
+                const a = await analyze(dir, client, { full: true });
+                const ops: Op[] = a.entries
+                    .filter((e) => e.state === 'converged')
+                    .map((e) => ({ e, local: 'keep' as const }));
+                if (ops.length)
+                    await applyOps(a, client, ops, {
+                        instState: { syncedAt: new Date().toISOString(), syncedBy: 'push', user: a.snap.user },
+                    });
+                rebased = ops.length;
+            } catch {
+                // The next status shows them as converged; the next push rebases them.
+            }
             return {
                 dryRun: false,
                 failed: { chunk: i + 1, of: bodies.length, code: err.code, message: err.message, details: err.details },
                 results,
+                rebased,
                 note:
                     i === 0
                         ? 'Nothing was written by the failed chunk (prepare refused) unless details.written lists keys.'
@@ -991,4 +1096,42 @@ async function realPush(
         },
         ms: Date.now() - started,
     };
+}
+
+/**
+ * workspace_check's compile pass when the push itself is refused (conflicts, markers): the components that
+ * differ locally (local changes and conflicts) as apply_workspace dry runs with check: true. Nothing is saved,
+ * not even .forge/last-plan.json; the plans are ignored, only plan.checks counts.
+ */
+export async function checkComponents(
+    client: ForgeClient,
+    a: Analysis
+): Promise<{ checks: unknown[]; problems: string[] }> {
+    const selected = a.entries.filter(
+        (e) =>
+            !e.unit && e.id.startsWith('components/') && (e.state === 'local' || e.state === 'conflict') && e.l !== null
+    );
+    if (!selected.length) return { checks: [], problems: [] };
+    const b = buildPayload(a, selected, { workspace: a.dir }, false);
+    b.structure = [];
+    b.theme = null;
+    b.criteria = [];
+    b.images = [];
+    const bodies = chunks(a, b, { workspace: a.dir }, null).filter((c) => c.records.length);
+    const checks: unknown[] = [];
+    const problems = b.problems.slice();
+    for (const body of bodies) {
+        try {
+            const res: any = await client.post('/write/apply_workspace', {
+                ...body,
+                finalize: null,
+                dryRun: true,
+                check: true,
+            });
+            checks.push(...((res.plan && res.plan.checks) || []));
+        } catch (e) {
+            problems.push(`compile check refused: ${(e as Error).message}`);
+        }
+    }
+    return { checks, problems };
 }

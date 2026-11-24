@@ -14,7 +14,9 @@
         "test:smoke": "bun run test/smoke.ts",
         "test:acceptance": "bun run test/acceptance.ts",
         "test:acceptance-f": "bun run test/acceptance-f.ts",
-        "typecheck": "bunx tsc --noEmit"
+        "typecheck": "bunx tsc --noEmit",
+        "workspace": "bun run src/workspace/cli.ts",
+        "test:workspace": "bun run test/workspace.ts"
     },
     "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",

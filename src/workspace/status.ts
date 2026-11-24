@@ -17,6 +17,7 @@ import {
 } from './layout.ts';
 import { instanceKey, readManifest, type InstanceState, type Manifest } from './manifest.ts';
 import { decompose, headerOf, IDENTITY, isIgnored, isUnitKey, ownFields, type Unit } from './units.ts';
+import { aliasedUnits, renameView, type RenameView } from './rename.ts';
 
 /**
  * Three-way status (.plans/forge-local-workspace.md §4.2). For every unit of portal.mjs (one per record, keyed
@@ -69,6 +70,8 @@ export interface Analysis {
     entries: Entry[];
     untracked: string[];
     notes: string[];
+    /** Local renames not pushed yet (workspace_rename): the instance and base trees are read through them. */
+    renames: RenameView;
 }
 
 /* ---------------- Paths, hashes, records ---------------- */
@@ -190,7 +193,7 @@ export interface BaseView {
  * against JSON files written before hashVersion 2), else the instance's copy where the instance still equals the
  * manifest (server hash). Anything else is unknown, and status treats it as a conflict unless L = R.
  */
-async function loadBase(dir: string, inst: InstanceState, r: RView): Promise<BaseView> {
+async function loadBase(dir: string, inst: InstanceState, r: RView, rv: RenameView): Promise<BaseView> {
     const baseDir = join(dir, FORGE_DIR, 'base');
     const notes: string[] = [];
     if (existsSync(join(baseDir, 'portal.mjs'))) {
@@ -200,7 +203,7 @@ async function loadBase(dir: string, inst: InstanceState, r: RView): Promise<Bas
             files.set(p, fileHash(p, readFileSync(join(baseDir, p))));
         }
         const def = await importPortal(join(baseDir, 'portal.mjs'));
-        const units = new Map<string, Unit | undefined>(decompose(def).units);
+        const units = new Map<string, Unit | undefined>(aliasedUnits(def, rv).units);
         for (const id of inst.unknownBase || []) {
             if (isUnitKey(id)) units.set(id, undefined);
             else files.set(id, undefined);
@@ -269,7 +272,7 @@ async function loadBase(dir: string, inst: InstanceState, r: RView): Promise<Bas
             gitDef = null;
         }
     }
-    const gitUnits = gitDef ? decompose(gitDef).units : new Map<string, Unit>();
+    const gitUnits = gitDef ? aliasedUnits(gitDef, rv).units : new Map<string, Unit>();
     const units = new Map<string, Unit | undefined>();
     for (const [k, rec] of Object.entries(inst.records)) {
         if (!isUnitKey(k)) continue;
@@ -460,7 +463,25 @@ export async function analyze(
         rendered = await renderInstance(snap, inst, manifest, true, baseFiles, localAssets);
     }
     const r = rendered.view;
-    const base = await loadBase(dir, inst, r);
+    // Open renames: the instance tree keyed (and referenced) as the local files have it.
+    const rv = renameView(inst, snap);
+    notes.push(...rv.notes);
+    inst.renames = rv.active.length ? rv.active : undefined;
+    if (rv.active.length) {
+        const { units, map } = aliasedUnits(r.def, rv);
+        r.units = units;
+        for (const [from, to] of map) {
+            if (r.ser.records[from]) {
+                r.ser.records[to] = r.ser.records[from];
+                delete r.ser.records[from];
+            }
+            if (r.recordHash.has(from)) {
+                r.recordHash.set(to, r.recordHash.get(from)!);
+                r.recordHash.delete(from);
+            }
+        }
+    }
+    const base = await loadBase(dir, inst, r, rv);
     notes.push(...base.notes);
 
     // Every unit and file.
@@ -502,6 +523,7 @@ export async function analyze(
         entries,
         untracked,
         notes,
+        renames: rv,
     };
 }
 
@@ -662,7 +684,7 @@ export function report(a: Analysis): Record<string, unknown> {
             const lu = a.lUnits.get(ad.id);
             if (lu && lu.kind === bu.kind && lu.parent === bu.parent && strip(lu) === strip(bu))
                 hints.push(
-                    `${rm.id} → ${ad.id} looks like a rename (P4 workspace_rename keeps the sys_id; as it stands a push would create ${ad.id} and leave ${rm.id} on the instance)`
+                    `${rm.id} → ${ad.id} looks like a rename: undo it and run workspace_rename { from: "${rm.id}", to: "${ad.id}" } to keep the sys_id (as it stands a push would create ${ad.id} and leave ${rm.id} on the instance)`
                 );
         }
     }
@@ -671,7 +693,9 @@ export function report(a: Analysis): Record<string, unknown> {
     for (const [rd, rmain] of removedDirs)
         for (const [ad, amain] of addedDirs)
             if (rmain && rmain === amain)
-                hints.push(`${rd} → ${ad} looks like a renamed component folder (same main.tsx)`);
+                hints.push(
+                    `${rd} → ${ad} looks like a renamed component folder (same main.tsx): workspace_rename (component:<ns>/<old> → component:<ns>/<new>) creates the new one and deactivates the old one instead of leaving it active`
+                );
 
     // Conflict markers left in local files (a merge to finish).
     const markers: string[] = [];
@@ -709,10 +733,17 @@ export function report(a: Analysis): Record<string, unknown> {
         clean: !local.length && !instance.length && !conflicts.length && !markers.length,
         counts,
         conflicts: lines(a, conflicts, true),
-        local: lines(a, local, false),
+        local: lines(a, local, false).map((ln) => {
+            const rn = a.renames.active.find((x) => x.to === ln.key);
+            if (rn) ln.renamedFrom = rn.from;
+            return ln;
+        }),
         instance: instLines,
         converged: lines(a, converged, false),
         renames: [...renames, ...compRenames],
+        localRenames: a.renames.active.length
+            ? a.renames.active.map((x) => ({ from: x.from, to: x.to, sysId: x.id }))
+            : undefined,
         hints,
         markers,
         untracked: a.untracked,

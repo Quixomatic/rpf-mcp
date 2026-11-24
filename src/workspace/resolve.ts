@@ -7,6 +7,7 @@ import { fetchImage } from './snapshot.ts';
 import type { ManifestRecord } from './serialize.ts';
 import { ensureForgeDir, FORGE_DIR, importPortal, listFiles, LOCAL_ONLY, writeBytes, writeText } from './layout.ts';
 import { writeManifest, type InstanceState } from './manifest.ts';
+import { renameRefs } from './rename.ts';
 import {
     analyze,
     componentDir,
@@ -84,18 +85,19 @@ async function instanceContent(
  */
 async function materializeBase(a: Analysis): Promise<{ doc: Doc; header: string }> {
     const baseDir = join(ensureForgeDir(a.dir), 'base');
-    if (a.base.source === 'base')
-        return {
-            doc: { root: await importPortal(join(baseDir, 'portal.mjs')) },
-            header: headerOf(join(baseDir, 'portal.mjs')),
-        };
+    const aliases = a.renames.active.length ? a.renames.aliases : null;
+    if (a.base.source === 'base') {
+        const root = await importPortal(join(baseDir, 'portal.mjs'));
+        renameRefs(root, a.renames.refs);
+        return { doc: { root, aliases }, header: headerOf(join(baseDir, 'portal.mjs')) };
+    }
     const unknown = new Set(a.inst.unknownBase || []);
     for (const [p, h] of a.base.files) {
         const c = h ? a.base.content(p) : null;
         if (c) writeBytes(baseDir, p, c);
         else unknown.add(p);
     }
-    const doc: Doc = { root: clone(a.base.def || a.rDef) };
+    const doc: Doc = { root: clone(a.base.def || a.rDef), aliases };
     const changes: { key: string; src: Unit | null }[] = [];
     for (const [k, u] of a.base.units) {
         if (u && u.node) changes.push({ key: k, src: u });
@@ -179,7 +181,7 @@ export async function applyOps(
     const records = inst.records;
     const unitOps = new Set(ops.filter((o) => o.e.unit).map((o) => o.e.id));
     const unitKeys = new Set([...Object.keys(records).filter(isUnitKey), ...a.rUnits.keys()]);
-    const baseUnits = decompose(bDoc.root).units;
+    const baseUnits = decompose(bDoc.root, bDoc.aliases).units;
     for (const k of unitKeys) {
         if (!unitOps.has(k)) continue;
         const rr = a.ser.records[k];
@@ -391,6 +393,14 @@ export async function resolveEntries(
     const conflicts: Record<string, unknown>[] = [];
     const skipped: Record<string, unknown>[] = [];
     for (const e of entries) {
+        const rn = e.unit ? a.renames.active.find((r) => r.to === e.id) : undefined;
+        if (rn && args.action === 'take-instance') {
+            skipped.push({
+                id: e.id,
+                reason: `an open rename of ${rn.from}: undo it with workspace_rename { from: "${rn.to}", to: "${rn.from}" }`,
+            });
+            continue;
+        }
         if (args.action === 'take-instance') ops.push({ e, local: 'instance' });
         else if (args.action === 'take-local') ops.push({ e, local: 'keep' });
         else if (e.state === 'local' || e.state === 'converged')
