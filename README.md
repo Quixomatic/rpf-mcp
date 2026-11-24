@@ -91,8 +91,9 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
   - new portals, components and themes land in the current app, never Global;
   - a portal's pages, placements, menus etc. follow the portal's app.
 
-  Otherwise the write answers `wrong_scope` with the owning app. `switch_app` changes the picker (it's the
-  user's own picker, in their browser too). Every write takes an optional `app` (scope name or sys_id): the
+  Otherwise the write answers `wrong_scope` with the owning app. `switch_app` changes the picker, optionally with an
+  update set of that app, and it sticks for the following calls (it writes the user's own current application and
+  update set preferences, so it applies to their whole session, their browser included). Every write takes an optional `app` (scope name or sys_id): the
   instance refuses the write unless that app is current, so an agent never writes into whatever app the picker
   happens to be on. Placing a component of a third app (neither the portal's nor React Portal) adds a cross-app
   warning to the plan.
@@ -119,7 +120,7 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 | Tool | Kind | What it does |
 |---|---|---|
 | `get_context` | read | Your user, Studio capabilities, application scope (current app, where new records land), instance URL |
-| `switch_app` | write | Switch your current application (the picker) by scope name or sys_id |
+| `switch_app` | write | Switch your current application (the picker) by scope name or sys_id, optionally with an update set (`updateSet`); returns what's current afterwards, verified by a fresh request. Applies to the user's whole session |
 | `list_components` | read | Search components to reuse (description, option keys, build state) |
 | `describe_component` | read | Metadata, options schema, defaults, exports, build state and diagnostics |
 | `read_component_source` | read | A component's files (developers) |
@@ -137,7 +138,7 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 | `edit_component_file` | write | Exact replacements in one file, compile |
 | `create_portal` / `update_portal` | write | Draft portal; name, theme, layout, home page, settings. `starter: 'basic'` copies the starter template portal (chrome, menus, side panels and, with `starterPages` (default true), its pages; property `x_312987_portal.forge.starter_portal`) |
 | `create_theme` / `update_theme` | write | Tokens (flat, or `{ light, dark }`) and stylesheet. `create_theme` takes `from`: a theme / preset key, `{ color, tint?, contrast?, radius?, sans?, serif?, mono? }` (a full contrast-safe palette, made locally with Studio's color code) or `{ css }` (shadcn theme CSS or JSON); the result lists contrast pairs below target |
-| `create_page` / `update_page` | write | Pages (`active:false` removes) |
+| `create_page` / `update_page` | write | Pages, their `layoutOptions` included (checked against the layout's options schema; `active:false` removes) |
 | `place_component` / `update_placement` / `remove_placement` | write | Placements on pages, page variants (`variant`), portal regions, panels, block zones |
 | `set_menu` | write | Declare a whole menu (unlisted items deactivated) |
 | `create_panel` / `update_panel` | write | Side panels: key, title, icon, pages (routes; empty = every page), body (`default` / `full`), width, roles, order, active |

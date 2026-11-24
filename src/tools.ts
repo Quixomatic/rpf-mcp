@@ -35,6 +35,10 @@ const PAGE = Ref('Page as "portalSlug:route" (e.g. "sp:home") or sys_id');
 const THEME = Ref('Theme key or sys_id');
 const LAYOUT = Ref('Layout component uniqueId (e.g. "app/standard-layout") or sys_id');
 const WIDTHS = ['inherit', 'full', '7xl', '6xl', '5xl', '4xl', '3xl'];
+const LAYOUT_OPTIONS: Schema = {
+    type: ['object', 'null'],
+    description: `Per-page layout options (Studio: page inspector, Layout): the keys of the effective layout's options schema (describe_component on the layout, or get_portal layouts). For app/app-shell: subheader ("bar" | "banner" | "hidden"), subheaderTitle, subheaderSubtitle, subheaderIcon, subheaderTint, texture ("noise" | "plain"), frame ("inset" | "flat"), contentPadding ("none" | "sm" | "md" | "lg"), sidePanel, sidePanelRail. Checked on the instance against the layout the record uses (its own layout, else the portal default); unknown keys and values outside an enum are refused. Replaces the stored options whole; null or {} clears them (the portal default applies). Content width is contentWidth, not a layout option.`,
+};
 const ROUTE = {
     type: 'string',
     pattern: '^[a-z0-9\\-/:]{0,120}$',
@@ -119,6 +123,7 @@ const specVariant: Schema = obj(
         active: { type: 'boolean', description: 'Default true' },
         layout: LAYOUT,
         contentWidth: { type: 'string', enum: WIDTHS },
+        layoutOptions: LAYOUT_OPTIONS,
         criteria: SPEC_CRITERIA,
         placements: { type: 'array', maxItems: 200, items: { $ref: '#/$defs/placement' } },
     },
@@ -131,6 +136,7 @@ const specPage: Schema = obj(
         title: { type: 'string', maxLength: 100 },
         layout: LAYOUT,
         contentWidth: { type: 'string', enum: WIDTHS },
+        layoutOptions: LAYOUT_OPTIONS,
         active: { type: 'boolean', description: 'Default true' },
         roles: ROLES('Page audience'),
         criteria: SPEC_CRITERIA,
@@ -176,6 +182,37 @@ const menuItem: Schema = {
     },
 };
 
+/**
+ * switch_app on an instance without the switch_app write: the platform picker's own call. Under basic auth it
+ * only changes that one request's session, so it's reported as unverified unless a fresh request agrees.
+ */
+async function legacySwitch(c: ForgeClient, app: string, dryRun: boolean) {
+    const before = await c.get('/context');
+    let id = /^[0-9a-f]{32}$/.test(app) ? app : '';
+    if (!id) {
+        const found = await c.get('/apps', { scope: app }).catch(() => null);
+        id = found && found.id ? found.id : '';
+    }
+    if (!id) throw new Error(`Unknown application "${app}": give its scope name or sys_id`);
+    if (dryRun) return { dryRun: true, legacy: true, from: before.scope && before.scope.currentApp, to: id };
+    await c.switchApp(id);
+    const after = await c.get('/context');
+    const switched = !!(after.scope && after.scope.currentApp && after.scope.currentApp.id === id);
+    return {
+        switched,
+        verified: switched,
+        legacy: true,
+        current: { app: after.scope && after.scope.currentApp, updateSet: after.scope && after.scope.updateSet },
+        from: before.scope && before.scope.currentApp,
+        ...(switched
+            ? {}
+            : {
+                  problem:
+                      'The instance has no switch_app write (React Portal / Global Helpers older than 1.3.0): the picker call did not stick. Switch in the browser, or update the instance.',
+              }),
+    };
+}
+
 export const TOOLS: Tool[] = [
     /* ---------- Read ---------- */
     {
@@ -189,35 +226,58 @@ export const TOOLS: Tool[] = [
     {
         name: 'switch_app',
         description:
-            'Switch the user\'s current application (their application picker, the same switch Studio offers) to an app by scope name (e.g. "x_saw_crm") or sys_id, then return the new context. Needed before editing a record of another app, or to create portals, components and themes in that app. It changes the user\'s own picker (also in their browser): say so, and switch back when done if they want.',
+            "Switch the user's current application (their application picker) to an app by scope name (e.g. \"x_saw_crm\") or sys_id, optionally with an update set of that app (updateSet: sys_id or exact name; default: the set the user last used for that app, else the app's default set). Needed before editing a record of another app, or to create portals, components and themes in that app. The instance writes the user's own current-application and update-set preferences, so the switch sticks for the following Forge calls. It applies to the USER'S WHOLE SESSION, their browser included (its next page load follows): tell the user, and switch back when done if they want. Returns what is current afterwards (app, update set), verified by a fresh get_context: check verified.",
         inputSchema: obj(
-            { app: { type: 'string', minLength: 1, maxLength: 100, description: 'Scope name or sys_app sys_id' } },
+            {
+                app: { type: 'string', minLength: 1, maxLength: 100, description: 'Scope name or sys_app sys_id' },
+                updateSet: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100,
+                    description: 'An in-progress update set of that app: sys_id or exact name (optional)',
+                },
+            },
             ['app']
         ),
         write: true,
         run: async (c, a) => {
-            const before = await c.get('/context');
             const app = String(a.app || '').trim();
-            let id = /^[0-9a-f]{32}$/.test(app) ? app : '';
-            if (!id) {
-                const found = await c.get('/apps', { scope: app }).catch(() => null);
-                id = found && found.id ? found.id : '';
+            const body: Record<string, unknown> = { app, dryRun: !!a.dryRun };
+            if (a.updateSet) body.updateSet = String(a.updateSet).trim();
+            let res: any;
+            try {
+                res = await c.post('/write/switch_app', body);
+            } catch (e: any) {
+                // An older instance (no switch_app write, or no global helper 1.3.0): the picker's own call,
+                // which only lasts for that one request's session.
+                const old = e && (e.code === 'helper_missing' || /Unknown write "switch_app"/.test(String(e.message)));
+                if (!old) throw e;
+                if (a.updateSet)
+                    throw new Error(
+                        'This instance cannot pick an update set: update React Portal and its Global Helpers (1.3.0+)'
+                    );
+                return legacySwitch(c, app, !!a.dryRun);
             }
-            if (!id) throw new Error(`Unknown application "${app}": give its scope name or sys_id`);
-            if (a.dryRun) return { dryRun: true, from: before.scope && before.scope.currentApp, to: id };
-            await c.switchApp(id);
-            // The instance reads the session's app; give it a moment to report the switch.
-            let after = await c.get('/context');
-            for (
-                let i = 0;
-                i < 5 && !(after.scope && after.scope.currentApp && after.scope.currentApp.id === id);
-                i++
-            ) {
-                await new Promise((r) => setTimeout(r, 1000));
-                after = await c.get('/context');
-            }
-            const switched = !!(after.scope && after.scope.currentApp && after.scope.currentApp.id === id);
-            return { switched, from: before.scope && before.scope.currentApp, context: after };
+            if (res.dryRun) return res;
+            // Verify on a NEW request (a new session under basic auth): that's what the next tool calls see.
+            const want = res.result || {};
+            const after = await c.get('/context');
+            const cur = (after && after.scope) || {};
+            const appOk = !!(cur.currentApp && want.app && cur.currentApp.id === want.app.id);
+            const setOk = !want.updateSet || !!(cur.updateSet && cur.updateSet.id === want.updateSet.id);
+            return {
+                switched: appOk,
+                verified: appOk && setOk,
+                current: { app: cur.currentApp || null, updateSet: cur.updateSet || null },
+                from: want.from || null,
+                updateSetSource: want.updateSetSource,
+                note: "The switch applies to the user's whole session, their browser included (its next page load follows).",
+                ...(appOk && setOk
+                    ? {}
+                    : {
+                          problem: `Asked for ${want.app ? want.app.scope || want.app.id : app}${want.updateSet ? ` / "${want.updateSet.name}"` : ''}, but a fresh request reports ${cur.currentApp ? cur.currentApp.scope || cur.currentApp.id : 'no app'}${cur.updateSet ? ` / "${cur.updateSet.name}"` : ''}`,
+                      }),
+            };
         },
     },
     {
@@ -638,7 +698,8 @@ export const TOOLS: Tool[] = [
     },
     {
         name: 'create_page',
-        description: 'Add a page to a portal.',
+        description:
+            "Add a page to a portal. layoutOptions sets its own layout options (sub-header bar or banner, banner title / subtitle / icon, texture, content padding…), checked against its layout's options schema.",
         inputSchema: obj(
             {
                 portal: PORTAL,
@@ -647,6 +708,7 @@ export const TOOLS: Tool[] = [
                 title: { type: 'string', maxLength: 100 },
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
+                layoutOptions: LAYOUT_OPTIONS,
             },
             ['portal', 'route', 'name']
         ),
@@ -655,7 +717,8 @@ export const TOOLS: Tool[] = [
     },
     {
         name: 'update_page',
-        description: 'Change a page. active:false removes it from the portal (deactivated, never deleted).',
+        description:
+            "Change a page: name, title, route, layout, contentWidth, layoutOptions (replaces the page's own layout options; null clears them), active. active:false removes it from the portal (deactivated, never deleted).",
         inputSchema: obj(
             {
                 page: PAGE,
@@ -664,6 +727,7 @@ export const TOOLS: Tool[] = [
                 route: ROUTE,
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
+                layoutOptions: LAYOUT_OPTIONS,
                 active: { type: 'boolean' },
             },
             ['page']
@@ -810,6 +874,7 @@ export const TOOLS: Tool[] = [
                 clone: { type: 'boolean', description: "Copy the page's placements (default true)" },
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
+                layoutOptions: LAYOUT_OPTIONS,
             },
             ['page', 'key']
         ),
@@ -819,7 +884,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'update_variant',
         description:
-            "Change a page variant: key, name, title, condition (checked with the runtime's parser), order, roles (replaces the list), active, layout, contentWidth. active:false removes it (deactivated, never deleted). The page itself never changes.",
+            "Change a page variant: key, name, title, condition (checked with the runtime's parser), order, roles (replaces the list), active, layout, contentWidth, layoutOptions (replaces its own layout options, checked against its layout: its own override, else the portal default). active:false removes it (deactivated, never deleted). The page itself never changes.",
         inputSchema: obj(
             {
                 variant: VARIANT,
@@ -833,6 +898,7 @@ export const TOOLS: Tool[] = [
                 active: { type: 'boolean' },
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
+                layoutOptions: LAYOUT_OPTIONS,
             },
             ['variant']
         ),
