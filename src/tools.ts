@@ -63,10 +63,44 @@ export const TOOLS: Tool[] = [
     {
         name: 'get_context',
         description:
-            'Who you are on the instance (user, Studio capabilities: author = component code, design = portals/pages/placements/themes), whether the application picker is on React Portal (writes need it), and the instance URL. Call first.',
+            "Who you are on the instance (user, Studio capabilities: author = component code, design = portals/pages/placements/themes), the application scope (scope.currentApp: the user's application picker; scope.authoringApp: where new portals, components and themes land, null when it's Global), and the instance URL. Call first. Any app can own portals, components and themes (list_portals / list_components / list_themes show each one's app): editing a record needs its app to be current, so call switch_app first when it isn't.",
         inputSchema: obj({}),
         write: false,
         run: (c) => c.get('/context'),
+    },
+    {
+        name: 'switch_app',
+        description:
+            'Switch the user\'s current application (their application picker, the same switch Studio offers) to an app by scope name (e.g. "x_saw_crm") or sys_id, then return the new context. Needed before editing a record of another app, or to create portals, components and themes in that app. It changes the user\'s own picker (also in their browser): say so, and switch back when done if they want.',
+        inputSchema: obj(
+            { app: { type: 'string', minLength: 1, maxLength: 100, description: 'Scope name or sys_app sys_id' } },
+            ['app']
+        ),
+        write: true,
+        run: async (c, a) => {
+            const before = await c.get('/context');
+            const app = String(a.app || '').trim();
+            let id = /^[0-9a-f]{32}$/.test(app) ? app : '';
+            if (!id) {
+                const found = await c.get('/apps', { scope: app }).catch(() => null);
+                id = found && found.id ? found.id : '';
+            }
+            if (!id) throw new Error(`Unknown application "${app}": give its scope name or sys_id`);
+            if (a.dryRun) return { dryRun: true, from: before.scope && before.scope.currentApp, to: id };
+            await c.switchApp(id);
+            // The instance reads the session's app; give it a moment to report the switch.
+            let after = await c.get('/context');
+            for (
+                let i = 0;
+                i < 5 && !(after.scope && after.scope.currentApp && after.scope.currentApp.id === id);
+                i++
+            ) {
+                await new Promise((r) => setTimeout(r, 1000));
+                after = await c.get('/context');
+            }
+            const switched = !!(after.scope && after.scope.currentApp && after.scope.currentApp.id === id);
+            return { switched, from: before.scope && before.scope.currentApp, context: after };
+        },
     },
     {
         name: 'list_components',
@@ -404,7 +438,11 @@ export const TOOLS: Tool[] = [
             'Create a theme. tokens: CSS variable values, flat (light only) or { light, dark } (e.g. { "light": { "primary": "oklch(0.55 0.2 260)" } }). from (optional) gives a starting point that `tokens` are laid over: a theme or preset key ("ocean-breeze"), { color: "<brand color>", tint?: "neutral"|"tinted", contrast?: "AA"|"AAA", radius?, sans?, serif?, mono? } for a full contrast-safe palette, or { css: "<shadcn :root / .dark CSS or JSON>" } to import. The result lists any contrast pairs below target. Use the design_theme prompt for the full guide.',
         inputSchema: obj(
             {
-                key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{1,39}$' },
+                key: {
+                    type: 'string',
+                    pattern: '^[a-z][a-z0-9-]{0,79}$',
+                    description: 'Starts with a letter; lowercase letters, digits and dashes (up to 80)',
+                },
                 name: { type: 'string', maxLength: 80 },
                 tokens: anyObject('CSS variable name → value (strings); flat = light, or { light, dark }'),
                 from: {
@@ -456,7 +494,8 @@ export const TOOLS: Tool[] = [
     },
     {
         name: 'update_theme',
-        description: "Replace a theme's tokens and/or stylesheet.",
+        description:
+            "Replace a theme's tokens and/or stylesheet. Presets are read-only (409): create_theme with from: the preset's key to customize one.",
         inputSchema: obj(
             { theme: THEME, tokens: anyObject('CSS variable name → value'), stylesheet: { type: 'string' } },
             ['theme']
@@ -563,7 +602,7 @@ export const TOOLS: Tool[] = [
     },
 ];
 
-/** Every write tool gets dryRun in its schema. */
+/** Every write tool gets dryRun in its schema; the instance writes (not switch_app) also take app. */
 for (const t of TOOLS) {
     if (!t.write) continue;
     const props = (t.inputSchema.properties || {}) as Record<string, Schema>;
@@ -571,5 +610,12 @@ for (const t of TOOLS) {
         type: 'boolean',
         description: 'Validate everything on the instance and return exactly what would change, without writing.',
     };
+    if (t.name !== 'switch_app')
+        props.app = {
+            type: 'string',
+            maxLength: 100,
+            description:
+                "The application this write is meant for (scope name or sys_id). The instance refuses it (wrong_scope) unless that app is the user's current application, so nothing lands in whatever app the picker happens to be on. Default: the current application. Records keep their own app: editing one needs its app to be current (switch_app).",
+        };
     t.inputSchema.properties = props;
 }

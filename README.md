@@ -85,14 +85,26 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 ## Safety
 
 - **Your roles apply.** Every call runs as you, and the instance checks your Studio duty per operation.
-- **Writes need the application picker on React Portal.** Otherwise they answer `wrong_scope`.
+- **Writes follow the application scope** (`docs/guide/concepts/other-app-portals.md`). Any app can own portals,
+  components and themes:
+  - editing a record needs the user's current application (their application picker) to be the record's app;
+  - new portals, components and themes land in the current app, never Global;
+  - a portal's pages, placements, menus etc. follow the portal's app.
+
+  Otherwise the write answers `wrong_scope` with the owning app. `switch_app` changes the picker (it's the
+  user's own picker, in their browser too). Every write takes an optional `app` (scope name or sys_id): the
+  instance refuses the write unless that app is current, so an agent never writes into whatever app the picker
+  happens to be on. Placing a component of a third app (neither the portal's nor React Portal) adds a cross-app
+  warning to the plan.
 - **Dry run everywhere.** Every write tool accepts `dryRun: true`. The instance validates everything (roles,
   references, regions, option keys, and a full compile of component files through Studio's `check()`) and
   returns exactly what would change: records to create / update / deactivate, field changes, and file diffs.
   The real write runs the same prepared arguments, so the plan and the result can't drift.
   `FORGE_DRY_RUN=1` forces dry runs for a whole session.
 - **No deletes.** Removing a page, placement or menu item deactivates it.
-- **New portals are drafts** (inactive) unless you explicitly ask for a live one.
+- **New portals are drafts** (inactive), always. Forge can't publish: `create_portal` and `update_portal` refuse
+  `active: true`. Publishing is a Studio action that needs the publish capability (the `x_312987_portal.publisher`
+  role).
 - **Kill switch.** Setting `x_312987_portal.forge.mcp.enabled` to anything but `true` blocks the whole Forge
   API, and any Studio API request sent by forge-mcp (header `X-RP-Client: forge-mcp`), with a 403. The server
   then answers every tool with "Forge is disabled on this instance".
@@ -104,7 +116,8 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 
 | Tool | Kind | What it does |
 |---|---|---|
-| `get_context` | read | Your user, Studio capabilities, application scope, instance URL |
+| `get_context` | read | Your user, Studio capabilities, application scope (current app, where new records land), instance URL |
+| `switch_app` | write | Switch your current application (the picker) by scope name or sys_id |
 | `list_components` | read | Search components to reuse (description, option keys, build state) |
 | `describe_component` | read | Metadata, options schema, defaults, exports, build state and diagnostics |
 | `read_component_source` | read | A component's files (developers) |

@@ -61,7 +61,8 @@ const server = new Server(
             'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
             'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check.',
             'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
-            'New portals are inactive drafts unless the user explicitly wants them live. Nothing is ever deleted: removals deactivate.',
+            'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
+            "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",
             config.forceDryRun
                 ? 'This server runs with FORGE_DRY_RUN: every write is a dry run, nothing is saved.'
                 : '',

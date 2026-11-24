@@ -35,6 +35,28 @@ export class ForgeClient {
         return h;
     }
 
+    /**
+     * Switch the user's current application (the platform's application picker), the same call Studio's
+     * "Switch to <app>" button makes: PUT /api/now/ui/concoursepicker/application { app_id }.
+     */
+    async switchApp(appId: string): Promise<void> {
+        const res = await fetch(new URL(this.config.instance + '/api/now/ui/concoursepicker/application'), {
+            method: 'PUT',
+            headers: this.headers(true),
+            body: JSON.stringify({ app_id: appId }),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(this.config.timeoutMs),
+        });
+        if (res.status === 401)
+            throw new ForgeError(401, 'unauthenticated', 'The instance rejected the credentials (401)');
+        if (!res.ok)
+            throw new ForgeError(
+                res.status,
+                `http_${res.status}`,
+                `Could not switch the application (HTTP ${res.status})`
+            );
+    }
+
     async request<T = any>(
         method: 'GET' | 'POST',
         path: string,
