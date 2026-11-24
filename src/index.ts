@@ -13,13 +13,21 @@ import { ForgeClient, ForgeError } from './client.ts';
 import { TOOLS } from './tools.ts';
 import { designThemePrompt } from './themes.ts';
 import { knownWorkspaces, remoteWriteWarning } from './workspace/remote.ts';
+import { describeAuth } from './auth.ts';
 
 /**
  * Forge MCP server (stdio). Exposes the Forge tools to Claude Code / Claude Desktop and runs them against the
  * instance's Forge API as the configured user. Logs go to stderr only (stdout is the MCP channel).
  */
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
+
+// `forge-mcp auth <login|status|logout>`: the sign-in CLI (auth-cli.ts) instead of the MCP server.
+if (process.argv[2] === 'auth') {
+    const { runAuthCli } = await import('./auth-cli.ts');
+    process.exit(await runAuthCli(process.argv.slice(3)));
+}
+
 const config = loadConfig();
 const problem = configProblem(config);
 const client = new ForgeClient(config);
@@ -37,7 +45,7 @@ async function checkStatus(): Promise<void> {
         } else {
             blocked = '';
             log(
-                `connected to ${config.instance} as ${s.user} (author=${s.capabilities.author}, design=${s.capabilities.design})${config.forceDryRun ? ' [FORGE_DRY_RUN: every write is a dry run]' : ''}`
+                `connected to ${config.instance} as ${s.user} via ${describeAuth(config)} (author=${s.capabilities.author}, design=${s.capabilities.design})${config.forceDryRun ? ' [FORGE_DRY_RUN: every write is a dry run]' : ''}`
             );
         }
     } catch (e) {

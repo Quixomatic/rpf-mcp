@@ -17,11 +17,6 @@ import { ForgeClient } from '../src/client.ts';
 const mode = process.argv[2] === 'on' ? 'on' : 'off';
 const config = loadConfig();
 const rest = new ForgeClient(config);
-const headers = (forge: boolean): Record<string, string> => {
-    const h: Record<string, string> = (rest as any).headers(true);
-    if (!forge) delete h['X-RP-Client'];
-    return h;
-};
 let failures = 0;
 const check = (label: string, ok: boolean, detail: string) => {
     if (!ok) failures++;
@@ -29,9 +24,10 @@ const check = (label: string, ok: boolean, detail: string) => {
 };
 
 async function hit(method: string, path: string, body?: unknown, forge = true) {
-    const res = await fetch(config.instance + path, {
+    const res = await rest.send(path, {
         method,
-        headers: headers(forge),
+        json: true,
+        forge,
         body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();

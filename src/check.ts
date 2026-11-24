@@ -5,10 +5,13 @@
  */
 import { loadConfig, configProblem } from './config.ts';
 import { ForgeClient, ForgeError } from './client.ts';
+import { describeAuth } from './auth.ts';
 
 const config = loadConfig();
 const problem = configProblem(config);
-console.log(`instance: ${config.instance || '(unset)'}  auth: ${config.auth}  dry-run forced: ${config.forceDryRun}`);
+console.log(
+    `instance: ${config.instance || '(unset)'}  auth: ${describeAuth(config)}  dry-run forced: ${config.forceDryRun}`
+);
 if (problem) {
     console.error(`config: ${problem}`);
     process.exit(1);

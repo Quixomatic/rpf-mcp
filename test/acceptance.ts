@@ -145,9 +145,9 @@ const SCHEMA = JSON.stringify(
 /** The Studio API's save (no Forge tool deactivates a component); sends the forge-mcp header too. */
 function studioSave(id: string, revision: number, meta: Record<string, unknown>): Promise<Response> {
     const rest = new ForgeClient(loadConfig());
-    return fetch(`${loadConfig().instance}/api/x_312987_portal/rp_studio/components/${id}/save`, {
+    return rest.send(`/api/x_312987_portal/rp_studio/components/${id}/save`, {
         method: 'POST',
-        headers: (rest as any).headers(true),
+        json: true,
         body: JSON.stringify({ expectedRevision: revision, files: [], meta }),
     });
 }
