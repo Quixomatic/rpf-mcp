@@ -1,4 +1,8 @@
 import type { ForgeClient } from './client.ts';
+import { pull as workspacePull } from './workspace/pull.ts';
+import { status as workspaceStatus } from './workspace/status.ts';
+import { diff as workspaceDiff } from './workspace/diff.ts';
+import { resolveEntries as workspaceResolve } from './workspace/resolve.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
@@ -17,6 +21,8 @@ export interface Tool {
     description: string;
     inputSchema: Schema;
     write: boolean;
+    /** Writes local files only (workspace tools): not an instance write, but not read-only either. */
+    localWrite?: boolean;
     run: (client: ForgeClient, args: any) => Promise<unknown>;
 }
 
@@ -38,6 +44,24 @@ const WIDTHS = ['inherit', 'full', '7xl', '6xl', '5xl', '4xl', '3xl'];
 const LAYOUT_OPTIONS: Schema = {
     type: ['object', 'null'],
     description: `Per-page layout options (Studio: page inspector, Layout): the keys of the effective layout's options schema (describe_component on the layout, or get_portal layouts). For app/app-shell: subheader ("bar" | "banner" | "hidden"), subheaderTitle, subheaderSubtitle, subheaderIcon, subheaderTint, texture ("noise" | "plain"), frame ("inset" | "flat"), contentPadding ("none" | "sm" | "md" | "lg"), sidePanel, sidePanelRail. Checked on the instance against the layout the record uses (its own layout, else the portal default); unknown keys and values outside an enum are refused. Replaces the stored options whole; null or {} clears them (the portal default applies). Content width is contentWidth, not a layout option.`,
+};
+export const DEFAULT_PANEL: Schema = {
+    description:
+        "Default side panel: opens when someone ARRIVES on the page without a panel in the URL (the URL gains /panel/<key> by replacing the history entry); closing works as usual and it opens again on the next arrival. A panel key of the page's portal (it must apply to the page: global, or scoped to it), or { key, args?: { k: 'v' } (static panelArgs), mobile?: true (also on phones; default desktop and tablet only) }. null or '' clears it. Variants have their own (never inherited); create_variant without it copies the page's.",
+    anyOf: [
+        { type: 'string', maxLength: 60 },
+        { type: 'null' },
+        {
+            type: 'object',
+            additionalProperties: false,
+            required: ['key'],
+            properties: {
+                key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$' },
+                args: { type: 'object', additionalProperties: { type: 'string', maxLength: 500 } },
+                mobile: { type: 'boolean' },
+            },
+        },
+    ],
 };
 const ROUTE = {
     type: 'string',
@@ -124,6 +148,7 @@ const specVariant: Schema = obj(
         layout: LAYOUT,
         contentWidth: { type: 'string', enum: WIDTHS },
         layoutOptions: LAYOUT_OPTIONS,
+        defaultPanel: DEFAULT_PANEL,
         criteria: SPEC_CRITERIA,
         placements: { type: 'array', maxItems: 200, items: { $ref: '#/$defs/placement' } },
     },
@@ -139,6 +164,7 @@ const specPage: Schema = obj(
         layoutOptions: LAYOUT_OPTIONS,
         active: { type: 'boolean', description: 'Default true' },
         roles: ROLES('Page audience'),
+        defaultPanel: DEFAULT_PANEL,
         criteria: SPEC_CRITERIA,
         placements: { type: 'array', maxItems: 200, items: { $ref: '#/$defs/placement' } },
         variants: { type: 'array', maxItems: 20, items: specVariant },
@@ -699,7 +725,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_page',
         description:
-            "Add a page to a portal. layoutOptions sets its own layout options (sub-header bar or banner, banner title / subtitle / icon, texture, content padding…), checked against its layout's options schema.",
+            "Add a page to a portal. layoutOptions sets its own layout options (sub-header bar or banner, banner title / subtitle / icon, texture, content padding…), checked against its layout's options schema. defaultPanel: a GLOBAL panel only here (a new page has no scoped panels yet; scope one with update_panel, then update_page defaultPanel).",
         inputSchema: obj(
             {
                 portal: PORTAL,
@@ -709,6 +735,7 @@ export const TOOLS: Tool[] = [
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
                 layoutOptions: LAYOUT_OPTIONS,
+                defaultPanel: DEFAULT_PANEL,
             },
             ['portal', 'route', 'name']
         ),
@@ -718,7 +745,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'update_page',
         description:
-            "Change a page: name, title, route, layout, contentWidth, layoutOptions (replaces the page's own layout options; null clears them), active. active:false removes it from the portal (deactivated, never deleted).",
+            "Change a page: name, title, route, layout, contentWidth, layoutOptions (replaces the page's own layout options; null clears them), defaultPanel (the side panel that opens on arrival; null clears it), active. active:false removes it from the portal (deactivated, never deleted).",
         inputSchema: obj(
             {
                 page: PAGE,
@@ -728,6 +755,7 @@ export const TOOLS: Tool[] = [
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
                 layoutOptions: LAYOUT_OPTIONS,
+                defaultPanel: DEFAULT_PANEL,
                 active: { type: 'boolean' },
             },
             ['page']
@@ -875,6 +903,7 @@ export const TOOLS: Tool[] = [
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
                 layoutOptions: LAYOUT_OPTIONS,
+                defaultPanel: DEFAULT_PANEL,
             },
             ['page', 'key']
         ),
@@ -884,7 +913,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'update_variant',
         description:
-            "Change a page variant: key, name, title, condition (checked with the runtime's parser), order, roles (replaces the list), active, layout, contentWidth, layoutOptions (replaces its own layout options, checked against its layout: its own override, else the portal default). active:false removes it (deactivated, never deleted). The page itself never changes.",
+            "Change a page variant: key, name, title, condition (checked with the runtime's parser), order, roles (replaces the list), active, layout, contentWidth, layoutOptions (replaces its own layout options, checked against its layout: its own override, else the portal default), defaultPanel (its own; null = none even when the page has one). active:false removes it (deactivated, never deleted). The page itself never changes.",
         inputSchema: obj(
             {
                 variant: VARIANT,
@@ -899,6 +928,7 @@ export const TOOLS: Tool[] = [
                 layout: LAYOUT,
                 contentWidth: { type: 'string', enum: WIDTHS },
                 layoutOptions: LAYOUT_OPTIONS,
+                defaultPanel: DEFAULT_PANEL,
             },
             ['variant']
         ),
@@ -926,7 +956,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'apply_spec',
         description:
-            'Apply a declarative, portal-relative spec as ONE plan, ONE design batch and ONE reprocess: pages (by route) with their placements and variants (by key), side panels (by key) with placements, menus (by key) with items (by parent and label), and portal-wide placements. Placements are found again by their key (stable, unique per page / variant / panel / portal), so re-running the same spec is a no-op and an edited spec changes only what differs. Only the fields you give are compared and written. It NEVER deletes or deactivates what the spec leaves out: those records come back in plan.unlisted (put active:false in the spec to remove something). Criteria in a spec are additive. New variants start empty and active unless active:false. Always dry-run first and review plan.creates / updates / deactivates / unlisted. The format is on the Forge MCP docs page (search_docs "apply_spec").',
+            'Apply a declarative, portal-relative spec as ONE plan, ONE design batch and ONE reprocess: pages (by route) with their placements and variants (by key), side panels (by key) with placements, menus (by key) with items (by parent and label), and portal-wide placements. Placements are found again by their key (stable, unique per page / variant / panel / portal), so re-running the same spec is a no-op and an edited spec changes only what differs. Only the fields you give are compared and written. It NEVER deletes or deactivates what the spec leaves out: those records come back in plan.unlisted (put active:false in the spec to remove something). Criteria in a spec are additive. New variants start empty and active unless active:false. Pages and variants may name a defaultPanel (a panel key of the portal, including panels the spec creates; set after the panels in the same batch). Always dry-run first and review plan.creates / updates / deactivates / unlisted. The format is on the Forge MCP docs page (search_docs "apply_spec").',
         inputSchema: {
             type: 'object',
             additionalProperties: false,
@@ -967,6 +997,119 @@ export const TOOLS: Tool[] = [
         run: write('apply_spec'),
     },
 ];
+
+/* ---------------- Local workspaces (.plans/forge-local-workspace.md) ---------------- */
+
+TOOLS.push({
+    name: 'workspace_pull',
+    description:
+        'Bring a portal into a local workspace folder (apps/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Only portals owned by an application other than React Portal. A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved).',
+    inputSchema: obj(
+        {
+            portal: PORTAL,
+            name: {
+                type: 'string',
+                pattern: '^[a-z][a-z0-9-]{0,59}$',
+                description: 'Folder name under apps/ (default: the portal slug)',
+            },
+            out: {
+                type: 'string',
+                maxLength: 500,
+                description: 'Absolute folder path instead of apps/<name> (e.g. a scratch folder)',
+            },
+            updateSet: {
+                type: 'string',
+                maxLength: 200,
+                description:
+                    "The in-progress update set of the portal's app that pushes will write into (name or sys_id). Needed on the first pull unless the folder's portal.mjs names one",
+            },
+            ignore: {
+                type: 'array',
+                maxItems: 200,
+                items: { type: 'string', maxLength: 300 },
+                description:
+                    'Natural keys the workspace never pulls (kept in the manifest), e.g. "item:primary/More" (a menu item and its children)',
+            },
+            images: {
+                type: 'array',
+                maxItems: 100,
+                items: { type: 'string', maxLength: 200 },
+                description:
+                    "db_image names of the portal's app to pull even though no file names them (kept in the manifest)",
+            },
+            mode: {
+                type: 'string',
+                enum: ['auto', 'fresh', 'adopt'],
+                description: 'auto (default) picks fresh / adopt / resync from the folder; fresh and adopt insist',
+            },
+            keepRemoved: {
+                type: 'boolean',
+                description: 'Resync: leave records and files removed locally removed (default: restore them)',
+            },
+        },
+        ['portal']
+    ),
+    write: false,
+    localWrite: true,
+    run: (client, args) => workspacePull(client, args),
+});
+
+const WORKSPACE: Schema = {
+    type: 'string',
+    minLength: 1,
+    maxLength: 500,
+    description: 'The workspace: a folder name under apps/ (e.g. "saleswon") or an absolute folder path',
+};
+const WS_KEYS: Schema = {
+    type: 'array',
+    minItems: 1,
+    maxItems: 100,
+    items: { type: 'string', minLength: 1, maxLength: 300 },
+    description:
+        'What to look at, as workspace_status names it: a unit key ("page:pipeline", "item:primary/Sell/Quotes", "placement:page:home/kpis", "criteria:page:home:can"), a file path ("components/@saleswon/quote/main.tsx"), a component, theme or image ("component:saleswon/quote", "theme:saleswon", "image:logo.svg"), or a folder',
+};
+
+TOOLS.push({
+    name: 'workspace_status',
+    description:
+        'Three-way status of a local workspace (made by workspace_pull): every portal.mjs record and every file compared across local (the files), base (the instance at the last sync: forge.workspace.json + .forge/base/) and the instance now. Lists local changes (a push would write them), instance changes (a pull takes them; who and when), conflicts (both sides changed it differently: workspace_diff, then workspace_resolve), converged (both made the same change), instance renames (same sys_id, new key), hints (local renames that read as new + removed), files with merge conflict markers, and untracked files. Read-only: a metadata read of the instance, and component content only when a server hash moved (compile-only changes never show).',
+    inputSchema: obj({ workspace: WORKSPACE }, ['workspace']),
+    write: false,
+    run: (client, args) => workspaceStatus(client, args),
+});
+
+TOOLS.push({
+    name: 'workspace_diff',
+    description:
+        'Show what changed in a workspace, per entry of workspace_status: unified diffs for files, field diffs for portal.mjs records (with moves). against: auto (default: the change behind the state; both sides for a conflict), base (local change: base → local), instance (instance change: base → instance), local-instance (local → instance: what a pull would bring; read backwards, what a push would write). Read-only.',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            keys: WS_KEYS,
+            against: { type: 'string', enum: ['auto', 'base', 'instance', 'local-instance'] },
+        },
+        ['workspace', 'keys']
+    ),
+    write: false,
+    run: (client, args) => workspaceDiff(client, args),
+});
+
+TOOLS.push({
+    name: 'workspace_resolve',
+    description:
+        "Settle workspace entries (usually conflicts) locally; never writes to the instance. take-instance: the local copy becomes the instance's (a local edit is discarded; a record deleted on the instance is removed locally). take-local: the local copy stays and the base moves to the instance, so the next push writes it over the instance (revision-checked against what was just read). merge: files through git merge-file (clean merges applied; overlapping hunks leave conflict markers to edit out, with the base and instance copies in .forge/conflicts/), portal.mjs records field by field (fields changed on one side combine; a field changed on both is returned as { base, local, instance } and nothing is applied: pick a side). Every resolved entry's base becomes the instance's state. Returns the status counts after.",
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            keys: WS_KEYS,
+            action: { type: 'string', enum: ['take-instance', 'take-local', 'merge'] },
+        },
+        ['workspace', 'keys', 'action']
+    ),
+    write: false,
+    localWrite: true,
+    run: (client, args) => workspaceResolve(client, args),
+});
 
 /** Every write tool gets dryRun in its schema; the instance writes (not switch_app) also take app. */
 for (const t of TOOLS) {

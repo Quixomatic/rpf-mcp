@@ -79,7 +79,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         description: t.description,
         inputSchema: t.inputSchema as any,
         annotations: {
-            readOnlyHint: !t.write,
+            readOnlyHint: !t.write && !t.localWrite,
             destructiveHint: false,
             idempotentHint: !t.write,
             openWorldHint: false,
