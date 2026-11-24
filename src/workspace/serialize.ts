@@ -85,6 +85,41 @@ const list = (s: string) =>
 const nonEmptyObject = (v: any) => v && typeof v === 'object' && (Array.isArray(v) ? v.length : Object.keys(v).length);
 const compKey = (uid: string) => (uid.startsWith('app/') ? uid.slice(4) : uid);
 
+/** Packed default panel args (`k=v&k=v`, URI-encoded; src/server/lib/default-panel.ts) → an object. */
+export function parsePanelArgs(packed: string | undefined): Record<string, string> {
+    const out: Record<string, string> = {};
+    const text = String(packed || '')
+        .trim()
+        .replace(/^\?/, '');
+    if (!text) return out;
+    const dec = (x: string) => {
+        try {
+            return decodeURIComponent(x.replace(/\+/g, ' '));
+        } catch {
+            return x;
+        }
+    };
+    for (const pair of text.split('&')) {
+        if (!pair) continue;
+        const eq = pair.indexOf('=');
+        const k = dec(eq < 0 ? pair : pair.slice(0, eq)).trim();
+        if (k) out[k] = eq < 0 ? '' : dec(pair.slice(eq + 1));
+    }
+    return out;
+}
+
+/** An object of args → the packed form the page rule stores (keys sorted, URI-encoded). */
+export function packPanelArgs(args: unknown): string {
+    if (typeof args === 'string') return args;
+    if (!args || typeof args !== 'object') return '';
+    const a = args as Record<string, unknown>;
+    return Object.keys(a)
+        .filter((k) => k.trim() && a[k] !== undefined && a[k] !== null)
+        .sort()
+        .map((k) => `${encodeURIComponent(k.trim())}=${encodeURIComponent(String(a[k]))}`)
+        .join('&');
+}
+
 export function serialize(snap: Snapshot, opts: SerializeOptions): Serialized {
     const notes: string[] = [];
     const hashMismatches: string[] = [];
@@ -168,15 +203,17 @@ export function serialize(snap: Snapshot, opts: SerializeOptions): Serialized {
     /* ---------- Placements ---------- */
     const byParent: Record<string, SnapRecord[]> = {};
     for (const r of placements) (byParent[r.fields.parent || ''] = byParent[r.fields.parent || ''] || []).push(r);
-    const ownerOf = (r: SnapRecord) => {
-        const f = r.fields;
-        if (f.variant) {
-            const v = variants.find((x) => x.id === f.variant);
-            return `variant:${v ? pageRoute[v.fields.page] + '#' + v.fields.key : f.variant}`;
-        }
-        if (f.panel) return `panel:${panelKey[f.panel] || f.panel}`;
-        if (f.page) return `page:${pageRoute[f.page] || f.page}`;
-        return 'portal';
+    // Default side panel (page and variant): 'key', or { key, args?, mobile? } (the seed's portal.mjs shape).
+    const defaultPanelOf = (f: Record<string, string>): unknown => {
+        if (!f.default_panel) return undefined;
+        const key = panelKey[f.default_panel] || f.default_panel;
+        const args = parsePanelArgs(f.default_panel_args);
+        const mobile = isTrue(f.default_panel_mobile);
+        if (!Object.keys(args).length && !mobile) return key;
+        const o: Record<string, unknown> = { key };
+        if (Object.keys(args).length) o.args = args;
+        if (mobile) o.mobile = true;
+        return o;
     };
     const placementTree = (top: SnapRecord[], owner: string): Record<string, unknown>[] => {
         const legacyCount: Record<string, number> = {};
@@ -269,6 +306,8 @@ export function serialize(snap: Snapshot, opts: SerializeOptions): Serialized {
                 for (const k of otherAccess) rest[k] = access[k];
                 o.access = rest;
             }
+            const dp = defaultPanelOf(f);
+            if (dp !== undefined) o.defaultPanel = dp;
             if (f.layout_override) o.layout = compKey(uidOf(f.layout_override));
             if (f.content_width && f.content_width !== 'inherit') o.contentWidth = f.content_width;
             const lo = parseJsonField(f.layout_options_json);
@@ -291,6 +330,8 @@ export function serialize(snap: Snapshot, opts: SerializeOptions): Serialized {
                     if (!isTrue(vf.active)) vo.active = false;
                     if (vf.roles) vo.roles = vf.roles;
                     if (vf.condition) vo.condition = vf.condition;
+                    const vdp = defaultPanelOf(vf);
+                    if (vdp !== undefined) vo.defaultPanel = vdp;
                     if (vf.layout_override) vo.layout = compKey(uidOf(vf.layout_override));
                     if (vf.content_width && vf.content_width !== 'inherit') vo.contentWidth = vf.content_width;
                     const vlo = parseJsonField(vf.layout_options_json);

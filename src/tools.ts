@@ -3,6 +3,7 @@ import { pull as workspacePull } from './workspace/pull.ts';
 import { status as workspaceStatus } from './workspace/status.ts';
 import { diff as workspaceDiff } from './workspace/diff.ts';
 import { resolveEntries as workspaceResolve } from './workspace/resolve.ts';
+import { push as workspacePush } from './workspace/push.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
@@ -1128,3 +1129,41 @@ for (const t of TOOLS) {
         };
     t.inputSchema.properties = props;
 }
+
+/* workspace_push: an instance write with its own dryRun (no `app`: the workspace names its app and set). */
+TOOLS.push({
+    name: 'workspace_push',
+    description:
+        "Write a local workspace's changes to the instance (.plans/forge-local-workspace.md §6). Always two steps: dryRun: true returns the instance's own plan per chunk (creates, updates from/to, deactivations, source file deletions, compiles, the reprocess) and a planHash; then the same call with planHash writes exactly that plan, refused if the files or any planned record changed since. Writes run in the portal's application and the workspace's update set (switched, verified and restored per request); builds, instance CSS and the release are written in the same set. Default push: refused while conflicts, conflict markers or records without a known base are open; instance changes are left alone (workspace_pull takes them). force: true makes the instance match the files: instance changes and conflicts are overwritten (the dry run lists each one with who changed it and when; the overwritten values are kept in .forge/overwritten/). Never deletes records: records removed from the files are reported (active: false deactivates); source files only when listed in removeFiles; criteria links follow the file. After the push the base moves to the instance and status should be clean.",
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            dryRun: { type: 'boolean', description: 'Plan only (default when no planHash is given)' },
+            planHash: {
+                type: 'string',
+                maxLength: 64,
+                description: 'The planHash of the dry run to execute (required for a real push)',
+            },
+            force: {
+                type: 'boolean',
+                description:
+                    'Make the instance match the files, overwriting instance-side changes and conflicts (never deletes). The real run needs the same flag as its dry run',
+            },
+            removeFiles: {
+                type: 'array',
+                maxItems: 50,
+                items: { type: 'string', maxLength: 300 },
+                description:
+                    'Extra component source files removed locally to delete on the instance too (paths like "components/@ns/key/old.ts" or file:<ns>/<key>:<path>)',
+            },
+            reprocess: {
+                type: 'boolean',
+                description:
+                    'Finish an interrupted push: compile what it left and reprocess, even with nothing to write',
+            },
+        },
+        ['workspace']
+    ),
+    write: true,
+    run: (client, args) => workspacePush(client, args),
+});

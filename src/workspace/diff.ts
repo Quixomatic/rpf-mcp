@@ -16,11 +16,18 @@ import { ownFields, type Unit } from './units.ts';
  */
 
 export type Against = 'auto' | 'base' | 'instance' | 'local-instance';
-type Side = 'base' | 'local' | 'instance';
+export type Side = 'base' | 'local' | 'instance';
 
 const MAX_CHARS = 20000;
 
-function unifiedDiff(dir: string, path: string, from: Side, a: string | null, to: Side, b: string | null): string {
+export function unifiedDiff(
+    dir: string,
+    path: string,
+    from: Side,
+    a: string | null,
+    to: Side,
+    b: string | null
+): string {
     const tmp = join(dir, FORGE_DIR, 'tmp');
     mkdirSync(tmp, { recursive: true });
     const fa = join(tmp, 'a');

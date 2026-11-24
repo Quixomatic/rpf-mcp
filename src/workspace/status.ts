@@ -535,7 +535,7 @@ function classify(id: string, unit: boolean, l: string | null, b: string | null 
 const MARKERS = /^(<{7} |>{7} |={7}$)/m;
 
 /** Instance record behind a unit or file now (who changed it and when), from the snapshot. */
-function snapRecordFor(a: Analysis, id: string, unit: boolean): SnapRecord | null {
+export function snapRecordFor(a: Analysis, id: string, unit: boolean): SnapRecord | null {
     const key = unit ? id : recordOfPath(id).kind === 'sourceFile' ? recordOfPath(id).key : recordOfPath(id).group;
     const rec = a.ser.records[key] || a.inst.records[key];
     if (!rec) return null;
