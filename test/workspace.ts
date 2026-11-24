@@ -26,7 +26,7 @@
  *   9 update set    workspace_check updateSet: everything the lab portal needs is in the lab set
  *   --deactivate    the end state: every lab page, item and placement and both components active: false
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.ts';
 import { ForgeClient, ForgeError } from '../src/client.ts';
@@ -68,7 +68,9 @@ const results: { step: string; ok: boolean; detail?: unknown }[] = [];
 function ok(step: string, cond: unknown, detail?: unknown): void {
     results.push({ step, ok: !!cond, detail: cond ? undefined : detail });
     if (!cond) failures++;
-    console.log(`${cond ? 'PASS' : 'FAIL'}  ${step}${cond ? '' : '  ' + JSON.stringify(detail).slice(0, 1500)}`);
+    console.log(
+        `${cond ? 'PASS' : 'FAIL'}  ${step}${cond ? '' : '  ' + String(JSON.stringify(detail)).slice(0, 1500)}`
+    );
 }
 function section(n: number, title: string): boolean {
     if (n < FROM) return false;
@@ -160,7 +162,24 @@ async function addLab(dir: string): Promise<void> {
     );
     await put(dir, 'components/@wslab/kit/main.tsx', KIT_MAIN);
     writeText(dir, 'assets/wslab-test.svg', SVG('#2563eb'));
+    // Rerunnable: a lab left by an earlier run (renamed to lab2 by step 4) is renamed back first, so the steps
+    // below start from the same keys. Its records are reused (updated by sys_id), never recreated.
+    const start = await importPortal(join(dir, 'portal.mjs'));
+    if (!page(start, 'lab') && page(start, 'lab2')) await rename({ workspace: dir, from: 'page:lab2', to: 'page:lab' });
     await edit(dir, (def) => {
+        const existing = page(def, 'lab');
+        if (existing) {
+            // Back to the start state of step 1 (later steps change these).
+            existing.name = 'Lab';
+            delete existing.title;
+            existing.order = 200;
+            existing.availableFor = [CRITERIA];
+            const hello = (existing.widgets || []).find((w: any) => w.key === 'hello');
+            if (hello) hello.options = { text: 'Lab', logo: 'wslab-test.svg' };
+            const docs = primary(def).items.find((i: any) => i.label === 'Docs');
+            if (docs) delete docs.active;
+            return;
+        }
         def.pages.push({
             route: 'lab',
             name: 'Lab',
@@ -204,6 +223,9 @@ if (section(0, 'pull, read-only checks')) {
     ok('fresh pull b', pb.mode === 'fresh', pb);
     const s: any = await status(client, { workspace: A });
     ok('status after pull is clean', s.clean, s.counts);
+    // Compiles an interrupted earlier run still owes (its .forge/push-pending.json), carried into the fresh pull.
+    if (opt('pending'))
+        writeFileSync(join(A, '.forge', 'push-pending.json'), readFileSync(opt('pending'), 'utf8'), 'utf8');
 
     // Lint (local).
     ok(
@@ -240,12 +262,26 @@ if (!REAL) {
 
 if (section(1, 'creates (components, page, criteria, variant, panel, items, placements, image)')) {
     await addLab(A);
+    // An interrupted earlier run can leave records whose instance copy differs from the files (e.g. an image row
+    // without its attachment): keep the files' version, so the push writes it over the instance.
+    const s0: any = await status(client, { workspace: A });
+    if (s0.conflicts.length) {
+        const r: any = await resolveEntries(client, {
+            workspace: A,
+            action: 'take-local',
+            keys: s0.conflicts.map((x: any) => x.key),
+        } as any);
+        ok('leftovers of an interrupted run resolved take-local', !r.error, r);
+    }
     const c: any = await check(client, { workspace: A });
     ok('check ok before the first push', c.ok, c.problems);
     const { dry, real } = await pushReal(A);
     const creates = (dry.chunks || []).flatMap((x: any) => x.creates.map((y: any) => y.display));
+    const tracked = Object.keys(
+        (Object.values(JSON.parse(readFileSync(join(A, 'forge.workspace.json'), 'utf8')).instances)[0] as any).records
+    );
     ok(
-        'dry run creates every lab record',
+        'every lab record is created (by this push or an earlier run) and tracked',
         [
             'component:wslab/hello',
             'component:wslab/kit',
@@ -258,9 +294,9 @@ if (section(1, 'creates (components, page, criteria, variant, panel, items, plac
             'placement:panel:side/side-hello',
             'item:primary/Lab',
             'item:primary/Docs',
-            'image:wslab-test.svg',
-        ].every((k) => creates.includes(k)),
-        creates
+        ].every((k) => creates.includes(k) || tracked.includes(k)) &&
+            (creates.includes('image:wslab-test.svg') || existsSync(join(A, '.forge/base/assets/wslab-test.svg'))),
+        { creates, tracked }
     );
     ok('real push wrote', real && !real.failed && real.status && real.status.clean, real);
     const s: any = await status(client, { workspace: A });
@@ -406,21 +442,35 @@ if (section(7, 'stale between dry run and real run')) {
     ok('b moved the record', rb.real && rb.real.status && rb.real.status.clean, rb.real);
     const real: any = await push(client, { workspace: A, planHash: dry.planHash, dryRun: false });
     ok('a real push refused, nothing written', real.refused && !real.chunks, real);
-    // Recover: pull (takes b's order), then push the name.
+    // Recover: pull (the page is a conflict: a changed its name, b its order), merge it field by field (b's order,
+    // a's name), then push the name.
     await pull(client, { portal: PORTAL, out: A } as any);
+    const m: any = await resolveEntries(client, { workspace: A, action: 'merge', keys: ['page:lab2'] } as any);
+    ok("the merge takes b's order and keeps a's name", !m.error && !(m.conflicts || []).length, m);
     const { real: r2 } = await pushReal(A);
     ok('after a pull the push goes through', r2 && r2.status && r2.status.clean, r2);
 }
 
 if (section(8, 'failure mid-chunk')) {
-    for (const k of ['one', 'two'])
+    // Fresh names per run: a rerun can't start from components an earlier run already created.
+    const run = Date.now().toString(36);
+    const ONE = `chunk-one-${run}`;
+    const TWO = `chunk-two-${run}`;
+    for (const k of [ONE, TWO])
         await put(
             A,
-            `components/@wslab/chunk-${k}/component.json`,
-            JSON.stringify({ name: `WS lab chunk ${k}`, kind: 'primitive', description: 'Forge workspace lab' })
+            `components/@wslab/${k}/component.json`,
+            // tailwind spelled out: the instance writes its default back, and an omitted field would read as a
+            // difference (no converge, so chunk 1 would become a conflict after the failed chunk 2).
+            JSON.stringify({
+                name: `WS lab ${k}`,
+                kind: 'primitive',
+                description: 'Forge workspace lab',
+                tailwind: false,
+            })
         );
-    await put(A, 'components/@wslab/chunk-one/main.tsx', KIT_MAIN);
-    await put(A, 'components/@wslab/chunk-two/main.tsx', KIT_MAIN);
+    await put(A, `components/@wslab/${ONE}/main.tsx`, KIT_MAIN);
+    await put(A, `components/@wslab/${TWO}/main.tsx`, KIT_MAIN);
     // The second real apply_workspace request fails before it reaches the instance.
     let realCalls = 0;
     const flaky: ForgeClient = Object.create(client);
@@ -439,13 +489,13 @@ if (section(8, 'failure mid-chunk')) {
     } as any);
     ok('chunk 2 failed, chunk 1 written', real.failed && real.failed.chunk === 2 && real.results.length === 1, real);
     const pending = JSON.parse(readFileSync(join(A, '.forge', 'push-pending.json'), 'utf8'));
-    const oneId = (real.results[0] && real.results[0].ids && real.results[0].ids['component:wslab/chunk-one']) || '';
+    const oneId = (real.results[0] && real.results[0].ids && real.results[0].ids[`component:wslab/${ONE}`]) || '';
     ok("pending names chunk 1's new component by sys_id", oneId && pending.compile.includes(oneId), {
         pending,
         oneId,
     });
     const s: any = await status(client, { workspace: A });
-    ok('status: chunk-two still local', JSON.stringify(s.local).includes('chunk-two'), s.local);
+    ok('status: chunk-two still local', JSON.stringify(s.local).includes(TWO), s.local);
     const { dry: d2, real: r2 } = await pushReal(A);
     ok(
         'the next push finishes: chunk-two created, chunk-one compiled',
@@ -461,9 +511,17 @@ if (section(8, 'failure mid-chunk')) {
 
 if (section(9, 'update set coverage')) {
     const c: any = await check(client, { workspace: A, updateSet: true });
-    ok('every lab record is in the lab set', c.updateSet && c.updateSet.ok, c.updateSet);
-    const labGaps = ((c.updateSet && c.updateSet.gaps) || []).filter((g: any) => !/saleswon\//.test(g.key));
-    ok('no gaps among the lab records', !labGaps.length, labGaps);
+    // The workspace tracks every x_saw_crm component (SalesWon's too): those, their files and builds are
+    // SalesWon's own records, captured in SalesWon's set. Everything else must be in the lab set.
+    const gaps: any[] = (c.updateSet && c.updateSet.gaps) || [];
+    const salesWon = (g: any) => g.status === 'other set' && (g.sets || []).includes('SalesWon portal (React Portal)');
+    ok(
+        'the lab set holds the lab records',
+        c.updateSet && c.updateSet.counts && c.updateSet.counts.inSet > 0,
+        c.updateSet
+    );
+    const labGaps = gaps.filter((g: any) => !salesWon(g));
+    ok('no gaps among the lab records (the rest are SalesWon records, in its own set)', !labGaps.length, labGaps);
 }
 
 if (has('deactivate')) {
@@ -486,7 +544,7 @@ if (has('deactivate')) {
         }
         for (const p of def.panels) off(p.widgets);
     });
-    for (const k of ['hello', 'kit', 'chunk-one', 'chunk-two']) {
+    for (const k of readdirSync(join(A, 'components/@wslab'))) {
         const f = join(A, `components/@wslab/${k}/component.json`);
         if (!existsSync(f)) continue;
         const meta = JSON.parse(readFileSync(f, 'utf8'));
@@ -499,4 +557,3 @@ if (has('deactivate')) {
 
 console.log(`\n${results.length - failures}/${results.length} passed`);
 process.exit(failures ? 1 : 0);
-void resolveEntries;

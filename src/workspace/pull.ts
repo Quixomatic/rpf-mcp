@@ -161,7 +161,18 @@ export async function pull(client: ForgeClient, args: PullArgs): Promise<Record<
     const images: Record<string, Uint8Array> = {};
     const imageNotes: string[] = [];
     for (const im of wanted) {
-        const got = await fetchImage(client, snap.portal.slug, im.name);
+        let got: Awaited<ReturnType<typeof fetchImage>>;
+        try {
+            got = await fetchImage(client, snap.portal.slug, im.name);
+        } catch (e: any) {
+            // An image row with no attachment (e.g. a create that failed halfway): nothing to pull. Status then
+            // shows the local file as new, and the next push fills the row.
+            if (e && e.code === 'not_found') {
+                imageNotes.push(`${im.name}: no attachment on the instance; skipped`);
+                continue;
+            }
+            throw e;
+        }
         const bytes = Buffer.from(got.base64, 'base64');
         const h = sha256(bytes);
         if (im.sha256 && h !== im.sha256)
@@ -200,7 +211,9 @@ export async function pull(client: ForgeClient, args: PullArgs): Promise<Record<
     }
 
     const imgState: Manifest['instances'][string]['images'] = {};
-    for (const im of wanted)
+    for (const im of wanted) {
+        // Skipped above (no attachment): not in the base, so a push treats it as a create and fills the row.
+        if (!images[im.name]) continue;
         imgState[im.name] = {
             id: im.id,
             scope: im.scope,
@@ -208,6 +221,7 @@ export async function pull(client: ForgeClient, args: PullArgs): Promise<Record<
             size: images[im.name].length,
             modCount: im.modCount,
         };
+    }
     manifest.instances[key] = {
         url: snap.instance,
         app: snap.portal.app,
