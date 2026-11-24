@@ -18,7 +18,7 @@ import { designThemePrompt } from './themes.ts';
  * instance's Forge API as the configured user. Logs go to stderr only (stdout is the MCP channel).
  */
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const config = loadConfig();
 const problem = configProblem(config);
 const client = new ForgeClient(config);
@@ -59,7 +59,8 @@ const server = new Server(
         instructions: [
             'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
             'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
-            'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check.',
+            'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
+            'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
             'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
             'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
             "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",

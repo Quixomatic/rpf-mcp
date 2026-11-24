@@ -1,6 +1,6 @@
 {
     "name": "@x-312987/forge-mcp",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "private": true,
     "description": "Forge MCP: build React Portal portals and components from Claude Code / Claude Desktop through the instance's Forge API",
     "type": "module",
@@ -13,6 +13,7 @@
         "check": "bun run src/check.ts",
         "test:smoke": "bun run test/smoke.ts",
         "test:acceptance": "bun run test/acceptance.ts",
+        "test:acceptance-f": "bun run test/acceptance-f.ts",
         "typecheck": "bunx tsc --noEmit"
     },
     "dependencies": {

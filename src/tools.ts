@@ -43,6 +43,124 @@ const ROUTE = {
 
 const write = (op: string) => (client: ForgeClient, args: any) => client.post(`/write/${op}`, args);
 
+const PANEL = Ref('Side panel as "portalSlug:key" (e.g. "sp:help"), a key with portal, or sys_id');
+const VARIANT = Ref('Page variant as "portalSlug:route#key" (e.g. "crm:record#quote") or sys_id');
+const ROLES = (what: string): Schema => ({
+    type: 'array',
+    maxItems: 30,
+    items: { type: 'string', minLength: 1, maxLength: 100 },
+    description: `${what}: role names, any of them grants access ([] = everyone who can see the portal). Unknown roles warn`,
+});
+const CRITERIA_LIST = (what: string): Schema => ({
+    type: 'array',
+    maxItems: 30,
+    items: { type: 'string', minLength: 1, maxLength: 200 },
+    description: `${what}: user criteria sys_ids or exact names`,
+});
+const CONDITION: Schema = {
+    type: 'string',
+    maxLength: 2000,
+    description:
+        'Param condition over URL params, in the condition builder\'s encoded form: "table=x_saw_crm_quote", "tableINincident,problem^sys_id!=-1". ^ AND, ^OR, ^NQ; operators =, !=, LIKE, NOT LIKE, STARTSWITH, ENDSWITH, IN, NOT IN, ISEMPTY, ISNOTEMPTY, ANYTHING. Empty = always matches',
+};
+const SPEC_CRITERIA: Schema = obj({
+    can: CRITERIA_LIST('Available for (added when missing)'),
+    cannot: CRITERIA_LIST('Not available for (added when missing)'),
+});
+
+const specPlacement: Schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['key', 'component'],
+    properties: {
+        key: {
+            type: 'string',
+            pattern: '^[a-z0-9][a-z0-9._-]{0,59}$',
+            description: 'Stable key, unique within its page / variant / panel / portal: how re-runs find it',
+        },
+        component: COMPONENT,
+        region: {
+            type: 'string',
+            maxLength: 60,
+            description: 'Layout region (default "main"); for children, the parent block\'s zone (required)',
+        },
+        options: anyObject('Placement options (compared as a whole: when given, they replace the current ones)'),
+        roles: ROLES('Widget audience'),
+        criteria: SPEC_CRITERIA,
+        active: { type: 'boolean', description: 'Default true' },
+        children: { type: 'array', maxItems: 100, items: { $ref: '#/$defs/placement' } },
+    },
+};
+const specItem: Schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['label'],
+    properties: {
+        label: { type: 'string', maxLength: 60, description: 'Matched by (parent, label) on re-runs' },
+        icon: { type: 'string', maxLength: 60 },
+        page: { type: 'string', maxLength: 120, description: 'A route of this portal (existing or in the spec)' },
+        route: { type: 'string', maxLength: 200 },
+        url: { type: 'string', maxLength: 500, description: 'https://…, mailto:… or /path' },
+        panel: { type: 'string', maxLength: 60, description: 'A side panel key (existing or in the spec)' },
+        roles: ROLES('Item audience'),
+        criteria: SPEC_CRITERIA,
+        active: { type: 'boolean', description: 'Default true' },
+        children: { type: 'array', maxItems: 40, items: { $ref: '#/$defs/item' } },
+    },
+};
+const specVariant: Schema = obj(
+    {
+        key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$' },
+        name: { type: 'string', maxLength: 100 },
+        title: { type: 'string', maxLength: 100 },
+        condition: CONDITION,
+        order: { type: 'integer' },
+        roles: ROLES('Variant audience'),
+        active: { type: 'boolean', description: 'Default true' },
+        layout: LAYOUT,
+        contentWidth: { type: 'string', enum: WIDTHS },
+        criteria: SPEC_CRITERIA,
+        placements: { type: 'array', maxItems: 200, items: { $ref: '#/$defs/placement' } },
+    },
+    ['key']
+);
+const specPage: Schema = obj(
+    {
+        route: ROUTE,
+        name: { type: 'string', maxLength: 100 },
+        title: { type: 'string', maxLength: 100 },
+        layout: LAYOUT,
+        contentWidth: { type: 'string', enum: WIDTHS },
+        active: { type: 'boolean', description: 'Default true' },
+        roles: ROLES('Page audience'),
+        criteria: SPEC_CRITERIA,
+        placements: { type: 'array', maxItems: 200, items: { $ref: '#/$defs/placement' } },
+        variants: { type: 'array', maxItems: 20, items: specVariant },
+    },
+    ['route']
+);
+const specPanel: Schema = obj(
+    {
+        key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$' },
+        title: { type: 'string', maxLength: 100 },
+        icon: { type: 'string', maxLength: 60 },
+        pages: {
+            type: 'array',
+            maxItems: 80,
+            items: { type: 'string', maxLength: 120 },
+            description: 'Routes where it opens ([] = every page)',
+        },
+        body: { type: 'string', enum: ['default', 'full'] },
+        width: { type: 'string', maxLength: 20 },
+        roles: ROLES('Panel audience'),
+        order: { type: 'integer' },
+        active: { type: 'boolean', description: 'Default true' },
+        criteria: SPEC_CRITERIA,
+        placements: { type: 'array', maxItems: 100, items: { $ref: '#/$defs/placement' } },
+    },
+    ['key']
+);
+
 const menuItem: Schema = {
     type: 'object',
     additionalProperties: false,
@@ -229,6 +347,21 @@ export const TOOLS: Tool[] = [
         inputSchema: obj({ page: PAGE, portal: PORTAL }),
         write: false,
         run: (c, a) => c.get('/preview', { page: a.page, portal: a.portal }),
+    },
+    {
+        name: 'get_execution_log',
+        description:
+            "Your own server-script runs from the execution log, newest first: correlationId (the id in the portal's error toast and the API's meta), time (UTC), outcome, action, component, portal, placement, duration and the error. A script error adds scriptError { line, message } (the line in server.js). level: 'problems' (default: error and denied), 'error', 'denied', 'success' (logged only while x_312987_portal.log_executions is on) or 'all'. since: an ISO date/time (UTC) or a span like \"30m\", \"2h\", \"1d\". Read-only.",
+        inputSchema: obj({
+            component: COMPONENT,
+            portal: PORTAL,
+            since: { type: 'string', maxLength: 40 },
+            level: { type: 'string', enum: ['problems', 'error', 'denied', 'success', 'all'] },
+            limit: { type: 'integer', minimum: 1, maximum: 100 },
+        }),
+        write: false,
+        run: (c, a) =>
+            c.get('/log', { component: a.component, portal: a.portal, since: a.since, level: a.level, limit: a.limit }),
     },
 
     /* ---------- Component code (developers) ---------- */
@@ -541,12 +674,13 @@ export const TOOLS: Tool[] = [
     {
         name: 'place_component',
         description:
-            "Place a component in a region: on a page (page), portal-wide on every page (no page), in a side panel (panel), or inside a block's drop zone (parent). index = position in the region (0 = first). Options follow the component's options schema.",
+            "Place a component in a region: on a page (page), in a page variant (variant: the variant's own placements), portal-wide on every page (none of page / panel / variant), in a side panel (panel; region \"main\"), or inside a block's drop zone (parent). index = position in the region (0 = first). Options follow the component's options schema.",
         inputSchema: obj(
             {
                 portal: PORTAL,
                 page: PAGE,
-                panel: Ref('Side panel sys_id'),
+                panel: PANEL,
+                variant: VARIANT,
                 parent: Ref('Block placement sys_id'),
                 region: { type: 'string', maxLength: 60, description: 'Layout region or block zone, e.g. "main"' },
                 component: COMPONENT,
@@ -599,6 +733,172 @@ export const TOOLS: Tool[] = [
         },
         write: true,
         run: write('set_menu'),
+    },
+    {
+        name: 'create_panel',
+        description:
+            "Create a side panel: a small page beside the current page, opened by a menu item or a widget (…/panel/<key>). pages: the routes where it opens ([] or omitted = every page). body 'full' = no padding, the content scrolls itself (chats, builders). Then place components in it with place_component { panel, region: 'main' }. It lives in the portal's app.",
+        inputSchema: obj(
+            {
+                portal: PORTAL,
+                key: {
+                    type: 'string',
+                    pattern: '^[a-z0-9][a-z0-9-]{0,59}$',
+                    description: 'The URL value, unique per portal',
+                },
+                title: { type: 'string', maxLength: 100 },
+                icon: { type: 'string', maxLength: 60, description: 'Lucide icon name (search_icons)' },
+                pages: {
+                    type: 'array',
+                    maxItems: 80,
+                    items: { type: 'string', maxLength: 160 },
+                    description: 'Pages where it opens: routes, "portalSlug:route" or sys_ids ([] = every page)',
+                },
+                body: { type: 'string', enum: ['default', 'full'] },
+                width: {
+                    type: 'string',
+                    maxLength: 20,
+                    description: 'Preferred width, e.g. "28rem" (empty = the layout default)',
+                },
+                roles: ROLES('Panel audience'),
+                order: { type: 'integer' },
+                active: { type: 'boolean', description: 'Default true' },
+            },
+            ['portal', 'key']
+        ),
+        write: true,
+        run: write('create_panel'),
+    },
+    {
+        name: 'update_panel',
+        description:
+            'Change a side panel: key, title, icon, pages (replaces the list), body, width, roles (replaces the list), order, active. active:false removes it (deactivated, never deleted).',
+        inputSchema: obj(
+            {
+                panel: PANEL,
+                portal: { ...PORTAL, description: 'Portal slug when panel is a bare key' },
+                key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$' },
+                title: { type: 'string', maxLength: 100 },
+                icon: { type: 'string', maxLength: 60 },
+                pages: { type: 'array', maxItems: 80, items: { type: 'string', maxLength: 160 } },
+                body: { type: 'string', enum: ['default', 'full'] },
+                width: { type: 'string', maxLength: 20 },
+                roles: ROLES('Panel audience'),
+                order: { type: 'integer' },
+                active: { type: 'boolean' },
+            },
+            ['panel']
+        ),
+        write: true,
+        run: write('update_panel'),
+    },
+    {
+        name: 'create_variant',
+        description:
+            'Create a page variant: another experience of a page on the SAME URL, picked per visit by its condition on URL params (for example a record page per table: condition "table=x_saw_crm_quote") and its audience (roles; user criteria with set_criteria). Variants rank by order: the first match wins, otherwise the base page shows. clone (default true) copies the page\'s title, layout settings and every placement; clone:false starts empty. It starts inactive, as in Studio, unless you pass active:true (a warning says when it would shadow the page for everyone). Then place components with place_component { variant }.',
+        inputSchema: obj(
+            {
+                page: PAGE,
+                portal: { ...PORTAL, description: 'Portal slug when page is a bare route' },
+                key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$' },
+                name: { type: 'string', maxLength: 100 },
+                title: { type: 'string', maxLength: 100, description: "Its own title ('' = the page's)" },
+                condition: CONDITION,
+                order: { type: 'integer', description: 'Rank (lower first); default: after the existing variants' },
+                roles: ROLES('Variant audience'),
+                active: { type: 'boolean', description: 'Default false (as in Studio)' },
+                clone: { type: 'boolean', description: "Copy the page's placements (default true)" },
+                layout: LAYOUT,
+                contentWidth: { type: 'string', enum: WIDTHS },
+            },
+            ['page', 'key']
+        ),
+        write: true,
+        run: write('create_variant'),
+    },
+    {
+        name: 'update_variant',
+        description:
+            "Change a page variant: key, name, title, condition (checked with the runtime's parser), order, roles (replaces the list), active, layout, contentWidth. active:false removes it (deactivated, never deleted). The page itself never changes.",
+        inputSchema: obj(
+            {
+                variant: VARIANT,
+                portal: { ...PORTAL, description: 'Portal slug when variant is "route#key"' },
+                key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$' },
+                name: { type: 'string', maxLength: 100 },
+                title: { type: 'string', maxLength: 100 },
+                condition: CONDITION,
+                order: { type: 'integer' },
+                roles: ROLES('Variant audience'),
+                active: { type: 'boolean' },
+                layout: LAYOUT,
+                contentWidth: { type: 'string', enum: WIDTHS },
+            },
+            ['variant']
+        ),
+        write: true,
+        run: write('update_variant'),
+    },
+    {
+        name: 'set_criteria',
+        description:
+            'Set the audience of a portal, page, side panel, menu item, page variant or placement, as Studio\'s audience editor does: roles (any of them; replaces the list; a page\'s are its access roles) and the user criteria lists can (Available for) and cannot (Not available for). Each list you give REPLACES that list: links not in it are removed (the user criteria records themselves are never touched). Give only what you want to change. Criteria are sys_ids or exact names; inactive ones warn (they never match). id: a portal slug, "portalSlug:route" (page), "portalSlug:key" (panel), "portalSlug:route#key" (variant), or a sys_id (menu item, placement, any kind).',
+        inputSchema: obj(
+            {
+                kind: { type: 'string', enum: ['portal', 'page', 'panel', 'item', 'variant', 'placement'] },
+                id: Ref('The record (see the description)'),
+                portal: { ...PORTAL, description: 'Portal slug when id is a bare route or key' },
+                roles: ROLES('Audience'),
+                can: CRITERIA_LIST('Available for (replaces the list)'),
+                cannot: CRITERIA_LIST('Not available for (replaces the list)'),
+            },
+            ['kind', 'id']
+        ),
+        write: true,
+        run: write('set_criteria'),
+    },
+    {
+        name: 'apply_spec',
+        description:
+            'Apply a declarative, portal-relative spec as ONE plan, ONE design batch and ONE reprocess: pages (by route) with their placements and variants (by key), side panels (by key) with placements, menus (by key) with items (by parent and label), and portal-wide placements. Placements are found again by their key (stable, unique per page / variant / panel / portal), so re-running the same spec is a no-op and an edited spec changes only what differs. Only the fields you give are compared and written. It NEVER deletes or deactivates what the spec leaves out: those records come back in plan.unlisted (put active:false in the spec to remove something). Criteria in a spec are additive. New variants start empty and active unless active:false. Always dry-run first and review plan.creates / updates / deactivates / unlisted. The format is on the Forge MCP docs page (search_docs "apply_spec").',
+        inputSchema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['spec'],
+            properties: {
+                spec: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['portal'],
+                    properties: {
+                        portal: PORTAL,
+                        pages: { type: 'array', maxItems: 80, items: specPage },
+                        panels: { type: 'array', maxItems: 20, items: specPanel },
+                        menus: {
+                            type: 'array',
+                            maxItems: 10,
+                            items: obj(
+                                {
+                                    key: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,39}$' },
+                                    name: { type: 'string', maxLength: 80 },
+                                    items: { type: 'array', maxItems: 100, items: { $ref: '#/$defs/item' } },
+                                },
+                                ['key', 'items']
+                            ),
+                        },
+                        placements: {
+                            type: 'array',
+                            maxItems: 100,
+                            items: { $ref: '#/$defs/placement' },
+                            description: 'Portal-wide placements (the chrome, on every page)',
+                        },
+                    },
+                },
+            },
+            $defs: { placement: specPlacement, item: specItem },
+        },
+        write: true,
+        run: write('apply_spec'),
     },
 ];
 

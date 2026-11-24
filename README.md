@@ -101,7 +101,9 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
   returns exactly what would change: records to create / update / deactivate, field changes, and file diffs.
   The real write runs the same prepared arguments, so the plan and the result can't drift.
   `FORGE_DRY_RUN=1` forces dry runs for a whole session.
-- **No deletes.** Removing a page, placement or menu item deactivates it.
+- **No deletes.** Removing a page, side panel, page variant, placement or menu item deactivates it. As in
+  Studio, `set_criteria` replaces a user criteria list (links left out are removed, never the criteria records);
+  `apply_spec` never removes anything and reports what the spec doesn't list in `plan.unlisted`.
 - **New portals are drafts** (inactive), always. Forge can't publish: `create_portal` and `update_portal` refuse
   `active: true`. Publishing is a Studio action that needs the publish capability (the `x_312987_portal.publisher`
   role).
@@ -128,6 +130,7 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 | `search_icons` | read | Lucide icon names |
 | `describe_table` | read | Field metadata of a table you can read (never record data) |
 | `get_preview` | read | Portal / Studio URLs and the build state of everything placed on a page |
+| `get_execution_log` | read | Your own server-script runs (newest first): correlation id, outcome, component, error, `scriptError { line, message }`; filters `component`, `portal`, `since` (ISO or `30m` / `2h` / `1d`), `level`, `limit` |
 | `check_component` | read | Compile proposed files without saving |
 | `create_component` | write | New component with starter files |
 | `write_component_files` | write | Create / replace / delete files, compile, return diagnostics |
@@ -135,8 +138,12 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 | `create_portal` / `update_portal` | write | Draft portal; name, theme, layout, home page, settings. `starter: 'basic'` copies the starter template portal (chrome, menus, side panels and, with `starterPages` (default true), its pages; property `x_312987_portal.forge.starter_portal`) |
 | `create_theme` / `update_theme` | write | Tokens (flat, or `{ light, dark }`) and stylesheet. `create_theme` takes `from`: a theme / preset key, `{ color, tint?, contrast?, radius?, sans?, serif?, mono? }` (a full contrast-safe palette, made locally with Studio's color code) or `{ css }` (shadcn theme CSS or JSON); the result lists contrast pairs below target |
 | `create_page` / `update_page` | write | Pages (`active:false` removes) |
-| `place_component` / `update_placement` / `remove_placement` | write | Placements on pages, portal regions, panels, block zones |
+| `place_component` / `update_placement` / `remove_placement` | write | Placements on pages, page variants (`variant`), portal regions, panels, block zones |
 | `set_menu` | write | Declare a whole menu (unlisted items deactivated) |
+| `create_panel` / `update_panel` | write | Side panels: key, title, icon, pages (routes; empty = every page), body (`default` / `full`), width, roles, order, active |
+| `create_variant` / `update_variant` | write | Page variants: page, key, name, title, condition (param condition, checked with the runtime parser), order, roles, active, clone (default true), layout, contentWidth |
+| `set_criteria` | write | Audience of a portal, page, panel, menu item, variant or placement: roles, and the `can` / `cannot` user criteria lists (each replaces its list) |
+| `apply_spec` | write | A declarative portal spec (pages, variants, panels, menus, placements by key) in one plan, one batch, one reprocess; idempotent, never deletes (`plan.unlisted`). Format: `docs/guide/studio/forge-mcp.md#apply_spec` |
 
 ## Prompts
 
@@ -157,6 +164,12 @@ The color helpers (`src/themes.ts`) import the host's `packages/portal-host/src/
 5. clean-up (deactivate only).
 
 It creates and reuses portal `forge-test` (inactive) and component `forgetest/forge-test-card`.
+
+`bun run test:acceptance-f` dry-runs the F3–F7 tools (side panels, page variants, audiences, the execution log,
+`apply_spec`) against `sp`, refusals included; nothing is written. `bun run test:acceptance-f -- --real` runs one
+real cycle on the draft portal `forge-f-test` (created from source `empty` when missing): a panel, a variant with a
+placement, criteria, `apply_spec` twice (the second run must plan nothing) and the execution log. Set
+`FORGE_TEST_CRITERIA` to a user criteria name to include a `can` list step.
 
 ## OAuth (next)
 
