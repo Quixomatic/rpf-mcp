@@ -1,63 +1,16 @@
 /**
- * Theme helpers for Forge (.plans/studio-themes.md §10): create_theme's `from` (a brand color or pasted CSS)
- * is turned into tokens here, locally, with the same color code Studio uses (utilities:color, culori), so
- * the instance only ever receives finished tokens. Forge stays removable: Forge imports the app's code,
- * never the other way round.
+ * Theme helpers for Forge: create_theme's `from` (a brand color or pasted CSS) is turned into tokens locally by
+ * forge-core's color code (the same generator and contrast checks as Studio), so the instance only ever receives
+ * finished tokens. Plus the design_theme prompt.
  */
-import { themeColor } from './theme-color.ts';
-
-const NO_COLOR =
-    'Generating theme tokens from a brand color or CSS is not available in this build yet: pass full tokens (light and dark), or use the Forge MCP from the React Portal repo';
-
-function color(): any {
-    if (!themeColor) throw new Error(NO_COLOR);
-    return themeColor;
-}
-
-export type ThemeTokens = { light: Record<string, string>; dark: Record<string, string> };
-
-export interface ColorFrom {
-    color: string;
-    tint?: 'neutral' | 'tinted';
-    contrast?: 'AA' | 'AAA';
-    radius?: string;
-    sans?: string;
-    serif?: string;
-    mono?: string;
-}
-
-/** Tokens from a brand color (contrast-safe, light + dark). */
-export function tokensFromColor(from: ColorFrom): ThemeTokens {
-    return color().themeFromColor(from.color, from);
-}
-
-/** Tokens from pasted shadcn theme CSS or JSON (colors become OKLCH). */
-export function tokensFromCss(css: string): ThemeTokens & { custom: string[] } {
-    const parsed = color().parseThemeCss(css);
-    if (!parsed.count) throw new Error('No theme variables found in `css`');
-    return { light: parsed.light, dark: parsed.dark, custom: parsed.custom };
-}
-
-/** Lay `over` (flat = light, or { light, dark }) on top of `base`. */
-export function layTokens(base: ThemeTokens, over: unknown): ThemeTokens {
-    const o: any = over && typeof over === 'object' ? over : {};
-    const modes = o.light || o.dark ? o : { light: o };
-    return { light: { ...base.light, ...(modes.light || {}) }, dark: { ...base.dark, ...(modes.dark || {}) } };
-}
-
-/** Contrast summary of a token set (both modes): failing pairs, for the tool result. */
-export function contrastSummary(t: ThemeTokens): string[] {
-    if (!themeColor) return ['contrast not checked (no color code in this build)'];
-    const out: string[] = [];
-    (['light', 'dark'] as const).forEach((mode) => {
-        const set = mode === 'light' ? t.light : { ...t.light, ...t.dark };
-        color()
-            .checkContrast(set)
-            .filter((r: any) => !r.pass)
-            .forEach((r: any) => out.push(`${mode}: ${r.fg} on ${r.bg} ${r.ratio.toFixed(2)}:1 (needs ${r.target})`));
-    });
-    return out;
-}
+export {
+    tokensFromColor,
+    tokensFromCss,
+    layTokens,
+    contrastSummary,
+    type ThemeTokens,
+    type ColorFrom,
+} from '@x-312987/forge-core/color/theme.ts';
 
 /** The design_theme prompt: how Claude should design a theme and create it with Forge. */
 export function designThemePrompt(brief: string, base?: string): string {

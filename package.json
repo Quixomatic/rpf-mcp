@@ -4,7 +4,7 @@
     "private": true,
     "description": "Forge MCP: build React Portal portals and components from Claude Code / Claude Desktop through the instance's Forge API",
     "type": "module",
-    "license": "UNLICENSED",
+    "license": "MIT",
     "bin": {
         "forge-mcp": "src/index.ts"
     },

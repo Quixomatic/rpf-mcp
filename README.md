@@ -164,7 +164,7 @@ an absolute path. You can leave the `env` values out and keep them in `packages/
 |---|---|
 | `design_theme` | Arguments `brief` (what the portal is for, the look) and `base` (a theme or preset key, optional). Guides Claude through designing a contrast-safe theme with the curated fonts and creating it with `create_theme` (dry run first). |
 
-The color helpers (`src/themes.ts`) import the host's `packages/portal-host/src/runtime/color.js` (culori from `packages/portal-host/node_modules`): run `pnpm install` in `packages/portal-host` once.
+The color helpers (`src/themes.ts`) use forge-core's color code (`packages/forge-core/src/color/`, MIT, on culori): run `bun install` in `packages/forge-core` once. It is a copy of the host's `utilities:color`; `bun run test:color` in `packages/forge-core` checks that both give the same tokens.
 
 ## Acceptance test
 
@@ -237,3 +237,7 @@ The package and the core it shares with rpforge (`packages/forge-core`: sign-in,
 engine) are self-contained. Delete `packages/forge-mcp/`, `packages/forge-core/`, `packages/rpforge/` and `.mcp.json`. The instance side is
 `src/server/forge/`, `src/fluent/forge/` and the one header gate in `src/server/api/studio-api.ts` `studio()`
 (see §15 of the plan).
+
+## License
+
+MIT (copyright TurboForge LLC), like `packages/forge-core` and `rpforge`. This package is not published on its own: `rpforge mcp` ships it. React Portal itself (the ServiceNow application) is a separate, proprietary product.

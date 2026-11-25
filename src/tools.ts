@@ -9,7 +9,7 @@ import { rename as workspaceRename } from '@x-312987/forge-core/workspace/rename
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
- * The Forge tool registry (.plans/studio-ai-builder.md §14.2, adapted for MCP): Claude Code / Desktop ask
+ * The Forge tool registry (adapted for MCP): Claude Code / Desktop ask
  * the user themselves, so the loop-only tools (ask_user, propose_plan, request_approval) are gone, and the
  * browser preview became get_preview (URLs plus the build state of what's placed).
  *
@@ -92,7 +92,7 @@ const CONDITION: Schema = {
     type: 'string',
     maxLength: 2000,
     description:
-        'Param condition over URL params, in the condition builder\'s encoded form: "table=x_saw_crm_quote", "tableINincident,problem^sys_id!=-1". ^ AND, ^OR, ^NQ; operators =, !=, LIKE, NOT LIKE, STARTSWITH, ENDSWITH, IN, NOT IN, ISEMPTY, ISNOTEMPTY, ANYTHING. Empty = always matches',
+        'Param condition over URL params, in the condition builder\'s encoded form: "table=x_acme_crm_quote", "tableINincident,problem^sys_id!=-1". ^ AND, ^OR, ^NQ; operators =, !=, LIKE, NOT LIKE, STARTSWITH, ENDSWITH, IN, NOT IN, ISEMPTY, ISNOTEMPTY, ANYTHING. Empty = always matches',
 };
 const SPEC_CRITERIA: Schema = obj({
     can: CRITERIA_LIST('Available for (added when missing)'),
@@ -255,7 +255,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'switch_app',
         description:
-            "Switch the user's current application (their application picker) to an app by scope name (e.g. \"x_saw_crm\") or sys_id, optionally with an update set of that app (updateSet: sys_id or exact name; default: the set the user last used for that app, else the app's default set). Needed before editing a record of another app, or to create portals, components and themes in that app. The instance writes the user's own current-application and update-set preferences, so the switch sticks for the following Forge calls. It applies to the USER'S WHOLE SESSION, their browser included (its next page load follows): tell the user, and switch back when done if they want. Returns what is current afterwards (app, update set), verified by a fresh get_context: check verified.",
+            "Switch the user's current application (their application picker) to an app by scope name (e.g. \"x_acme_crm\") or sys_id, optionally with an update set of that app (updateSet: sys_id or exact name; default: the set the user last used for that app, else the app's default set). Needed before editing a record of another app, or to create portals, components and themes in that app. The instance writes the user's own current-application and update-set preferences, so the switch sticks for the following Forge calls. It applies to the USER'S WHOLE SESSION, their browser included (its next page load follows): tell the user, and switch back when done if they want. Returns what is current afterwards (app, update set), verified by a fresh get_context: check verified.",
         inputSchema: obj(
             {
                 app: { type: 'string', minLength: 1, maxLength: 100, description: 'Scope name or sys_app sys_id' },
@@ -705,12 +705,12 @@ export const TOOLS: Tool[] = [
                 return client.post('/write/create_theme', args);
             }
             // A brand color or pasted CSS: tokens are made here (Studio's color code), then sent.
-            const base: ThemeTokens = from.color ? tokensFromColor(from) : tokensFromCss(from.css);
+            const base: ThemeTokens = from.color ? await tokensFromColor(from) : await tokensFromCss(from.css);
             const tokens = layTokens(base, args.tokens);
             const body = { ...args, tokens };
             delete body.from;
             const result: any = await client.post('/write/create_theme', body);
-            const notes = contrastSummary(tokens);
+            const notes = await contrastSummary(tokens);
             return { ...result, contrast: notes.length ? notes : 'every pair meets its target' };
         },
     },
@@ -890,7 +890,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_variant',
         description:
-            'Create a page variant: another experience of a page on the SAME URL, picked per visit by its condition on URL params (for example a record page per table: condition "table=x_saw_crm_quote") and its audience (roles; user criteria with set_criteria). Variants rank by order: the first match wins, otherwise the base page shows. clone (default true) copies the page\'s title, layout settings and every placement; clone:false starts empty. It starts inactive, as in Studio, unless you pass active:true (a warning says when it would shadow the page for everyone). Then place components with place_component { variant }.',
+            'Create a page variant: another experience of a page on the SAME URL, picked per visit by its condition on URL params (for example a record page per table: condition "table=x_acme_crm_quote") and its audience (roles; user criteria with set_criteria). Variants rank by order: the first match wins, otherwise the base page shows. clone (default true) copies the page\'s title, layout settings and every placement; clone:false starts empty. It starts inactive, as in Studio, unless you pass active:true (a warning says when it would shadow the page for everyone). Then place components with place_component { variant }.',
         inputSchema: obj(
             {
                 page: PAGE,
@@ -1001,24 +1001,24 @@ export const TOOLS: Tool[] = [
     },
 ];
 
-/* ---------------- Local workspaces (.plans/forge-local-workspace.md) ---------------- */
+/* ---------------- Local workspaces ---------------- */
 
 TOOLS.push({
     name: 'workspace_pull',
     description:
-        'Bring a portal into a local workspace folder (apps/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Only portals owned by an application other than React Portal. A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved).',
+        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Only portals owned by an application other than React Portal. The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved).',
     inputSchema: obj(
         {
             portal: PORTAL,
             name: {
                 type: 'string',
                 pattern: '^[a-z][a-z0-9-]{0,59}$',
-                description: 'Folder name under apps/ (default: the portal slug)',
+                description: 'Folder name in the workspaces folder (default: the portal slug)',
             },
             out: {
                 type: 'string',
                 maxLength: 500,
-                description: 'Absolute folder path instead of apps/<name> (e.g. a scratch folder)',
+                description: 'Absolute folder path instead of <workspaces folder>/<name> (e.g. a scratch folder)',
             },
             updateSet: {
                 type: 'string',
@@ -1061,7 +1061,7 @@ const WORKSPACE: Schema = {
     type: 'string',
     minLength: 1,
     maxLength: 500,
-    description: 'The workspace: a folder name under apps/ (e.g. "saleswon") or an absolute folder path',
+    description: 'The workspace: a folder name in the workspaces folder (e.g. "acme") or an absolute folder path',
 };
 const WS_KEYS: Schema = {
     type: 'array',
@@ -1069,7 +1069,7 @@ const WS_KEYS: Schema = {
     maxItems: 100,
     items: { type: 'string', minLength: 1, maxLength: 300 },
     description:
-        'What to look at, as workspace_status names it: a unit key ("page:pipeline", "item:primary/Sell/Quotes", "placement:page:home/kpis", "criteria:page:home:can"), a file path ("components/@saleswon/quote/main.tsx"), a component, theme or image ("component:saleswon/quote", "theme:saleswon", "image:logo.svg"), or a folder',
+        'What to look at, as workspace_status names it: a unit key ("page:pipeline", "item:primary/Sell/Quotes", "placement:page:home/kpis", "criteria:page:home:can"), a file path ("components/@acme/quote/main.tsx"), a component, theme or image ("component:acme/quote", "theme:acme", "image:logo.svg"), or a folder',
 };
 
 TOOLS.push({
@@ -1185,7 +1185,7 @@ for (const t of TOOLS) {
 TOOLS.push({
     name: 'workspace_push',
     description:
-        "Write a local workspace's changes to the instance (.plans/forge-local-workspace.md §6). Always two steps: dryRun: true returns the instance's own plan per chunk (creates, updates from/to, deactivations, source file deletions, compiles, the reprocess) and a planHash; then the same call with planHash writes exactly that plan, refused if the files or any planned record changed since. Writes run in the portal's application and the workspace's update set (switched, verified and restored per request); builds, instance CSS and the release are written in the same set. Default push: refused while conflicts, conflict markers or records without a known base are open; instance changes are left alone (workspace_pull takes them). force: true makes the instance match the files: instance changes and conflicts are overwritten (the dry run lists each one with who changed it and when; the overwritten values are kept in .forge/overwritten/). Never deletes records: records removed from the files are reported (active: false deactivates); source files only when listed in removeFiles; criteria links follow the file. After the push the base moves to the instance and status should be clean.",
+        "Write a local workspace's changes to the instance. Always two steps: dryRun: true returns the instance's own plan per chunk (creates, updates from/to, deactivations, source file deletions, compiles, the reprocess) and a planHash; then the same call with planHash writes exactly that plan, refused if the files or any planned record changed since. Writes run in the portal's application and the workspace's update set (switched, verified and restored per request); builds, instance CSS and the release are written in the same set. Default push: refused while conflicts, conflict markers or records without a known base are open; instance changes are left alone (workspace_pull takes them). force: true makes the instance match the files: instance changes and conflicts are overwritten (the dry run lists each one with who changed it and when; the overwritten values are kept in .forge/overwritten/). Never deletes records: records removed from the files are reported (active: false deactivates); source files only when listed in removeFiles; criteria links follow the file. After the push the base moves to the instance and status should be clean.",
     inputSchema: obj(
         {
             workspace: WORKSPACE,
