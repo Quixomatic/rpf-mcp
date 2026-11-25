@@ -12,6 +12,7 @@
         "start": "bun run src/index.ts",
         "check": "bun run src/check.ts",
         "test:smoke": "bun run test/smoke.ts",
+        "test:schema": "bun run test/schema.ts",
         "test:acceptance": "bun run test/acceptance.ts",
         "test:acceptance-f": "bun run test/acceptance-f.ts",
         "typecheck": "bunx tsc --noEmit",

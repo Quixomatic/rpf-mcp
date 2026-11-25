@@ -5,12 +5,15 @@ import {
     ListToolsRequestSchema,
     ListPromptsRequestSchema,
     GetPromptRequestSchema,
+    ListResourcesRequestSchema,
+    ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import Ajv from 'ajv';
 import { configProblem, type Config } from '@x-312987/forge-core/config.ts';
 import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
 import { knownWorkspaces, remoteWriteWarning } from '@x-312987/forge-core/workspace/remote.ts';
 import { describeAuth } from '@x-312987/forge-core/auth.ts';
+import { listGuides, readGuide } from '@x-312987/forge-core/guides.ts';
 import { TOOLS } from './tools.ts';
 import { designThemePrompt } from './themes.ts';
 
@@ -61,7 +64,7 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
     const server = new Server(
         { name: 'forge', version: VERSION },
         {
-            capabilities: { tools: {}, prompts: {} },
+            capabilities: { tools: {}, prompts: {}, resources: {} },
             instructions: [
                 'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
                 'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
@@ -123,6 +126,25 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
                 },
             ],
         };
+    });
+
+    // Resources: the agent guides (forge-core/guides), the same files rpforge installs as Claude Code skills.
+    const GUIDE_URI = 'forge://guides/';
+    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+        resources: listGuides().map((g) => ({
+            uri: GUIDE_URI + g.path,
+            name: g.path,
+            title: g.title,
+            description: g.description,
+            mimeType: 'text/markdown',
+        })),
+    }));
+
+    server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
+        const uri = String(req.params.uri || '');
+        const body = uri.startsWith(GUIDE_URI) ? readGuide(uri.slice(GUIDE_URI.length)) : null;
+        if (body === null) throw new Error(`No resource ${uri}`);
+        return { contents: [{ uri, mimeType: 'text/markdown', text: body }] };
     });
 
     function text(value: unknown, isError = false) {

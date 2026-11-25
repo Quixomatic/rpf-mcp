@@ -16,7 +16,8 @@ const transport = new StdioClientTransport({
 const client = new Client({ name: 'forge-smoke', version: '0.1.0' });
 await client.connect(transport);
 const { tools } = await client.listTools();
-const writes = tools.filter((t) => t.annotations && t.annotations.readOnlyHint === false);
+// Instance writes (local-only workspace tools are neither read-only nor instance writes: idempotentHint stays true).
+const writes = tools.filter((t) => t.annotations && t.annotations.idempotentHint === false);
 const missingDry = writes.filter((t) => !(t.inputSchema as any).properties?.dryRun);
 const res: any = await client.callTool({ name: 'get_context', arguments: {} });
 console.log(`tools: ${tools.length} (writes: ${writes.length}, writes without dryRun: ${missingDry.length})`);

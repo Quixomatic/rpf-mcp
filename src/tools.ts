@@ -550,7 +550,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_portal',
         description:
-            "Create a portal as an INACTIVE draft (visitors can't see it; Studio users can preview it). Forge never publishes: tell the user to publish it in Studio's Portals activity. Same choices as Studio's New portal wizard: source { kind: 'template' } copies a template portal (default: the instance's default template, normally Starter) with everything, pages included; { kind: 'portal', portal } copies any portal's layout, theme, chrome, side panels and menus, and its pages only with include.pages; { kind: 'empty' } is the layout, one empty Home page and empty menus. include narrows the copy: pages ('all', 'none' or a list of the source's routes), panels (side panel keys to keep), menusOff (menu keys to leave out), variants / viewRules / criteria (default true). Menu items that point at pages or panels that aren't copied are left out; widgets that link to them are listed as warnings (never rewritten). Always dry-run first and show the plan. The older starter 'basic' / starterPages still work (= source template). theme / layout / settings override the source's; themeCopy makes an editable copy of the theme for this portal.",
+            "Create a portal as an INACTIVE draft (visitors can't see it; Studio users can preview it). Forge never publishes: tell the user to publish it in Studio's Portals activity. Same choices as Studio's New portal wizard: source { kind: 'template' } copies a template portal (default: the instance's default template, normally Starter) with everything, pages included; { kind: 'portal', portal } copies any portal's layout, theme, chrome, side panels and menus, and its pages only with include.pages; { kind: 'empty' } is the layout, one empty Home page and empty menus. include narrows the copy: pages ('all', 'none' or a list of the source's routes), panels (side panel keys to keep), menusOff (menu keys to leave out), variants / viewRules / criteria (default true). Menu items that point at pages or panels that aren't copied are left out; widgets that link to them are listed as warnings (never rewritten). Always dry-run first and show the plan. The older starter 'basic' / starterPages still work (= source template). theme / layout / settings override the source's; themeCopy makes an editable copy of the theme for this portal. app + updateSet put it in an application and update set without changing the user's picker; requestId makes a retry replay instead of duplicating; planHash pins the dry run you showed.",
         inputSchema: obj(
             {
                 name: { type: 'string', maxLength: 100 },
@@ -590,6 +590,31 @@ export const TOOLS: Tool[] = [
                             items: { type: 'string', maxLength: 60 },
                             description: 'Menu keys to leave out',
                         },
+                        menus: {
+                            type: 'object',
+                            description:
+                                'Per menu key of the source: false leaves the menu out; { drop: [item labels or sys_ids], rename: { "label or sys_id": "New label" } } edits its items (labels match top-level items first)',
+                            additionalProperties: {
+                                anyOf: [
+                                    { type: 'boolean', enum: [false] },
+                                    {
+                                        type: 'object',
+                                        additionalProperties: false,
+                                        properties: {
+                                            drop: {
+                                                type: 'array',
+                                                maxItems: 100,
+                                                items: { type: 'string', minLength: 1, maxLength: 200 },
+                                            },
+                                            rename: {
+                                                type: 'object',
+                                                additionalProperties: { type: 'string', minLength: 1, maxLength: 100 },
+                                            },
+                                        },
+                                    },
+                                ],
+                            },
+                        },
                         variants: { type: 'boolean' },
                         viewRules: { type: 'boolean' },
                         criteria: {
@@ -612,13 +637,91 @@ export const TOOLS: Tool[] = [
                         logo: { type: 'string', maxLength: 400, description: 'Logo URL (https:// or /…)' },
                     },
                 },
-                theme: THEME,
+                theme: {
+                    description:
+                        'A theme key or sys_id; or { tokens: { light, dark }, name?, brand? } to create a new theme from finished tokens (e.g. generated from a brand color); or { ref, copy?: true, name? } for an editable copy of a theme',
+                    anyOf: [
+                        THEME,
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                tokens: {
+                                    type: 'object',
+                                    description: 'CSS variable values: { light: {...}, dark: {...} }',
+                                },
+                                name: { type: 'string', maxLength: 100 },
+                                brand: { type: 'string', maxLength: 60, description: 'The brand color it came from' },
+                            },
+                            required: ['tokens'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                ref: Ref('Theme key or sys_id'),
+                                copy: { type: 'boolean' },
+                                name: { type: 'string', maxLength: 100 },
+                            },
+                            required: ['ref'],
+                        },
+                    ],
+                },
                 themeCopy: {
                     type: 'boolean',
                     description: 'Make an editable copy of the theme (or the source’s) for this portal',
                 },
+                themeName: { type: 'string', maxLength: 100, description: 'The editable copy’s name (themeCopy)' },
                 layout: LAYOUT,
                 settings: anyObject('Portal settings, e.g. { "contentWidth": "6xl" }'),
+                app: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100,
+                    description:
+                        "The owning application (scope name or sys_app sys_id); with updateSet, the create switches to that app and set for this request only and restores the user's picker before answering (the dry run doesn't switch). Without it: the user's current application",
+                },
+                updateSet: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100,
+                    description:
+                        'An in-progress update set of app (sys_id or exact name) that captures the new records',
+                },
+                chrome: {
+                    type: 'object',
+                    additionalProperties: false,
+                    description:
+                        'Options merged into the copied sidebar (app/app-sidebar) and footer (app/site-footer) placements, e.g. { footer: { text: "© Acme" } }',
+                    properties: {
+                        sidebar: { type: 'object' },
+                        footer: { type: 'object' },
+                    },
+                },
+                access: {
+                    type: 'object',
+                    additionalProperties: false,
+                    description:
+                        'Portal audience: roles (replaces the source’s, like roles), user criteria can (Available for) and cannot (Not available for)',
+                    properties: {
+                        roles: ROLES('Audience roles'),
+                        can: CRITERIA_LIST('Available for'),
+                        cannot: CRITERIA_LIST('Not available for'),
+                    },
+                },
+                requestId: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100,
+                    description:
+                        'Idempotency key: a retry with the same requestId and slug returns the portal it created',
+                },
+                planHash: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 64,
+                    description: 'The dry run’s plan.hash: the real create refuses (409) when the plan changed since',
+                },
                 starter: {
                     type: 'string',
                     enum: ['none', 'basic'],
@@ -1171,7 +1274,8 @@ for (const t of TOOLS) {
         type: 'boolean',
         description: 'Validate everything on the instance and return exactly what would change, without writing.',
     };
-    if (t.name !== 'switch_app')
+    // create_portal declares its own app (with updateSet the create switches for its request only).
+    if (t.name !== 'switch_app' && !props.app)
         props.app = {
             type: 'string',
             maxLength: 100,
