@@ -28,6 +28,7 @@ Needs [Bun](https://bun.sh) 1.4+ and a ServiceNow user with a React Portal Studi
 ```sh
 cd packages/forge-mcp
 bun install
+(cd ../forge-core && bun install)   # the shared core (sign-in, client, workspace engine)
 cp .env.example .env      # then fill in RP_INSTANCE, RP_USER, RP_PASSWORD (.env is gitignored)
 bun run check             # verifies the credentials and that Forge is enabled; prints your capabilities
 ```
@@ -232,6 +233,7 @@ status of `saleswon`).
 
 ## Removing Forge
 
-The package is self-contained. Delete `packages/forge-mcp/` and `.mcp.json`. The instance side is
+The package and the core it shares with rpforge (`packages/forge-core`: sign-in, the Forge client, the workspace
+engine) are self-contained. Delete `packages/forge-mcp/`, `packages/forge-core/`, `packages/rpforge/` and `.mcp.json`. The instance side is
 `src/server/forge/`, `src/fluent/forge/` and the one header gate in `src/server/api/studio-api.ts` `studio()`
 (see §15 of the plan).

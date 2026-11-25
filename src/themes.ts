@@ -4,8 +4,15 @@
  * the instance only ever receives finished tokens. Forge stays removable: Forge imports the app's code,
  * never the other way round.
  */
-// @ts-ignore: plain JS module from the host package (its culori resolves from packages/portal-host).
-import * as color from '../../portal-host/src/runtime/color.js';
+import { themeColor } from './theme-color.ts';
+
+const NO_COLOR =
+    'Generating theme tokens from a brand color or CSS is not available in this build yet: pass full tokens (light and dark), or use the Forge MCP from the React Portal repo';
+
+function color(): any {
+    if (!themeColor) throw new Error(NO_COLOR);
+    return themeColor;
+}
 
 export type ThemeTokens = { light: Record<string, string>; dark: Record<string, string> };
 
@@ -21,12 +28,12 @@ export interface ColorFrom {
 
 /** Tokens from a brand color (contrast-safe, light + dark). */
 export function tokensFromColor(from: ColorFrom): ThemeTokens {
-    return (color as any).themeFromColor(from.color, from);
+    return color().themeFromColor(from.color, from);
 }
 
 /** Tokens from pasted shadcn theme CSS or JSON (colors become OKLCH). */
 export function tokensFromCss(css: string): ThemeTokens & { custom: string[] } {
-    const parsed = (color as any).parseThemeCss(css);
+    const parsed = color().parseThemeCss(css);
     if (!parsed.count) throw new Error('No theme variables found in `css`');
     return { light: parsed.light, dark: parsed.dark, custom: parsed.custom };
 }
@@ -40,10 +47,11 @@ export function layTokens(base: ThemeTokens, over: unknown): ThemeTokens {
 
 /** Contrast summary of a token set (both modes): failing pairs, for the tool result. */
 export function contrastSummary(t: ThemeTokens): string[] {
+    if (!themeColor) return ['contrast not checked (no color code in this build)'];
     const out: string[] = [];
     (['light', 'dark'] as const).forEach((mode) => {
         const set = mode === 'light' ? t.light : { ...t.light, ...t.dark };
-        (color as any)
+        color()
             .checkContrast(set)
             .filter((r: any) => !r.pass)
             .forEach((r: any) => out.push(`${mode}: ${r.fg} on ${r.bg} ${r.ratio.toFixed(2)}:1 (needs ${r.target})`));

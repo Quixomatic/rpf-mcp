@@ -19,14 +19,14 @@
  * when the result is an error, a refusal, a check that isn't ok, or a status with conflicts.
  */
 import { loadConfig, configProblem } from '../config.ts';
-import { ForgeClient, ForgeError } from '../client.ts';
-import { pull } from './pull.ts';
-import { status } from './status.ts';
-import { diff } from './diff.ts';
-import { resolveEntries } from './resolve.ts';
-import { push } from './push.ts';
-import { check } from './check.ts';
-import { rename } from './rename.ts';
+import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
+import { pull } from '@x-312987/forge-core/workspace/pull.ts';
+import { status } from '@x-312987/forge-core/workspace/status.ts';
+import { diff } from '@x-312987/forge-core/workspace/diff.ts';
+import { resolveEntries } from '@x-312987/forge-core/workspace/resolve.ts';
+import { push } from '@x-312987/forge-core/workspace/push.ts';
+import { check } from '@x-312987/forge-core/workspace/check.ts';
+import { rename } from '@x-312987/forge-core/workspace/rename.ts';
 
 const argv = process.argv.slice(2);
 /** Flags that take a value (--update-set does for pull; for check it's a switch). */

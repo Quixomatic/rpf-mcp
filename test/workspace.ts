@@ -29,16 +29,16 @@
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.ts';
-import { ForgeClient, ForgeError } from '../src/client.ts';
-import { pull } from '../src/workspace/pull.ts';
-import { status } from '../src/workspace/status.ts';
-import { push } from '../src/workspace/push.ts';
-import { check, lintText } from '../src/workspace/check.ts';
-import { rename } from '../src/workspace/rename.ts';
-import { resolveEntries } from '../src/workspace/resolve.ts';
-import { remoteWriteWarning } from '../src/workspace/remote.ts';
-import { formatFile, importPortal, writeText } from '../src/workspace/layout.ts';
-import { headerOf, writePortal } from '../src/workspace/units.ts';
+import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
+import { pull } from '@x-312987/forge-core/workspace/pull.ts';
+import { status } from '@x-312987/forge-core/workspace/status.ts';
+import { push } from '@x-312987/forge-core/workspace/push.ts';
+import { check, lintText } from '@x-312987/forge-core/workspace/check.ts';
+import { rename } from '@x-312987/forge-core/workspace/rename.ts';
+import { resolveEntries } from '@x-312987/forge-core/workspace/resolve.ts';
+import { remoteWriteWarning } from '@x-312987/forge-core/workspace/remote.ts';
+import { formatFile, importPortal, writeText } from '@x-312987/forge-core/workspace/layout.ts';
+import { headerOf, writePortal } from '@x-312987/forge-core/workspace/units.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def = '') => {

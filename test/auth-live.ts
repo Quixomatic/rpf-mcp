@@ -17,10 +17,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadConfig, configProblem, type AuthMode, type Config } from '../src/config.ts';
-import { ForgeClient, ForgeError } from '../src/client.ts';
-import { describeAuth } from '../src/auth.ts';
-import { pull } from '../src/workspace/pull.ts';
-import { status } from '../src/workspace/status.ts';
+import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
+import { describeAuth } from '@x-312987/forge-core/auth.ts';
+import { pull } from '@x-312987/forge-core/workspace/pull.ts';
+import { status } from '@x-312987/forge-core/workspace/status.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def = '') => {

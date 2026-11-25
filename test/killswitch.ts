@@ -12,7 +12,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../src/config.ts';
-import { ForgeClient } from '../src/client.ts';
+import { ForgeClient } from '@x-312987/forge-core/client.ts';
 
 const mode = process.argv[2] === 'on' ? 'on' : 'off';
 const config = loadConfig();

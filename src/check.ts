@@ -4,8 +4,8 @@
  * Prints the auth mode (never the credentials), the Forge status and the signed-in user's capabilities.
  */
 import { loadConfig, configProblem } from './config.ts';
-import { ForgeClient, ForgeError } from './client.ts';
-import { describeAuth } from './auth.ts';
+import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
+import { describeAuth } from '@x-312987/forge-core/auth.ts';
 
 const config = loadConfig();
 const problem = configProblem(config);

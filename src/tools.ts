@@ -1,11 +1,11 @@
-import type { ForgeClient } from './client.ts';
-import { pull as workspacePull } from './workspace/pull.ts';
-import { status as workspaceStatus } from './workspace/status.ts';
-import { diff as workspaceDiff } from './workspace/diff.ts';
-import { resolveEntries as workspaceResolve } from './workspace/resolve.ts';
-import { push as workspacePush } from './workspace/push.ts';
-import { check as workspaceCheck } from './workspace/check.ts';
-import { rename as workspaceRename } from './workspace/rename.ts';
+import type { ForgeClient } from '@x-312987/forge-core/client.ts';
+import { pull as workspacePull } from '@x-312987/forge-core/workspace/pull.ts';
+import { status as workspaceStatus } from '@x-312987/forge-core/workspace/status.ts';
+import { diff as workspaceDiff } from '@x-312987/forge-core/workspace/diff.ts';
+import { resolveEntries as workspaceResolve } from '@x-312987/forge-core/workspace/resolve.ts';
+import { push as workspacePush } from '@x-312987/forge-core/workspace/push.ts';
+import { check as workspaceCheck } from '@x-312987/forge-core/workspace/check.ts';
+import { rename as workspaceRename } from '@x-312987/forge-core/workspace/rename.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**

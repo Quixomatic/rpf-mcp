@@ -1,0 +1,205 @@
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+    CallToolRequestSchema,
+    ListToolsRequestSchema,
+    ListPromptsRequestSchema,
+    GetPromptRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import Ajv from 'ajv';
+import { configProblem, type Config } from '@x-312987/forge-core/config.ts';
+import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
+import { knownWorkspaces, remoteWriteWarning } from '@x-312987/forge-core/workspace/remote.ts';
+import { describeAuth } from '@x-312987/forge-core/auth.ts';
+import { TOOLS } from './tools.ts';
+import { designThemePrompt } from './themes.ts';
+
+/**
+ * Forge MCP server (stdio). Exposes the Forge tools to Claude Code / Claude Desktop and runs them against the
+ * instance's Forge API as the configured user. Logs go to stderr only (stdout is the MCP channel).
+ *
+ * Started by forge-mcp's own entry (index.ts: settings from env + packages/forge-mcp/.env) and by `rpforge mcp`
+ * (settings from a profile): both hand over a finished Config.
+ */
+
+export const VERSION = '0.3.0';
+
+export async function startServer(config: Config, opts: { name?: string } = {}): Promise<void> {
+    const problem = configProblem(config);
+    const client = new ForgeClient(config);
+    const tag = opts.name || 'forge-mcp';
+    const log = (msg: string) => process.stderr.write(`[${tag}] ${msg}\n`);
+
+    /** Instance state, checked at startup and re-checked when a call is refused for being disabled. */
+    let blocked = problem;
+
+    async function checkStatus(): Promise<void> {
+        if (problem) return;
+        try {
+            const s: any = await client.get('/status');
+            if (!s.enabled) {
+                blocked = `Forge is disabled on this instance (${s.property || 'x_312987_portal.forge.mcp.enabled'} is not true). Ask an admin to enable it.`;
+            } else {
+                blocked = '';
+                log(
+                    `connected to ${config.instance} as ${s.user} via ${describeAuth(config)} (author=${s.capabilities.author}, design=${s.capabilities.design})${config.forceDryRun ? ' [FORGE_DRY_RUN: every write is a dry run]' : ''}`
+                );
+            }
+        } catch (e) {
+            const err = e as ForgeError;
+            blocked =
+                err.code === 'forge_api_missing'
+                    ? 'The Forge API is not installed on this instance (React Portal without Forge).'
+                    : `Can't reach Forge on ${config.instance}: ${err.message}`;
+        }
+        if (blocked) log(blocked);
+    }
+
+    const ajv = new Ajv({ allErrors: true, strict: false });
+    const validators = new Map(TOOLS.map((t) => [t.name, ajv.compile(t.inputSchema)]));
+
+    const server = new Server(
+        { name: 'forge', version: VERSION },
+        {
+            capabilities: { tools: {}, prompts: {} },
+            instructions: [
+                'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
+                'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
+                'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
+                'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
+                'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
+                'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
+                "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",
+                config.forceDryRun
+                    ? 'This server runs with FORGE_DRY_RUN: every write is a dry run, nothing is saved.'
+                    : '',
+            ]
+                .filter(Boolean)
+                .join(' '),
+        }
+    );
+
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+        tools: TOOLS.map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema as any,
+            annotations: {
+                readOnlyHint: !t.write && !t.localWrite,
+                destructiveHint: false,
+                idempotentHint: !t.write,
+                openWorldHint: false,
+            },
+        })),
+    }));
+
+    // Prompts: guided workflows the user can pick in Claude (Studio Themes: design_theme).
+    const PROMPTS = [
+        {
+            name: 'design_theme',
+            description:
+                'Design a React Portal theme (colors, fonts, radius; light and dark, contrast-safe) and create it with Forge.',
+            arguments: [
+                { name: 'brief', description: 'What the portal is for and the look you want', required: false },
+                { name: 'base', description: 'A theme or preset key to start from (optional)', required: false },
+            ],
+        },
+    ];
+
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: PROMPTS }));
+
+    server.setRequestHandler(GetPromptRequestSchema, async (req) => {
+        if (req.params.name !== 'design_theme') throw new Error(`No prompt ${req.params.name}`);
+        const a: any = req.params.arguments || {};
+        return {
+            description: PROMPTS[0].description,
+            messages: [
+                {
+                    role: 'user' as const,
+                    content: {
+                        type: 'text' as const,
+                        text: designThemePrompt(String(a.brief || ''), a.base ? String(a.base) : undefined),
+                    },
+                },
+            ],
+        };
+    });
+
+    function text(value: unknown, isError = false) {
+        // Compact JSON: tool results go straight into the model's context.
+        return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError };
+    }
+
+    /**
+     * Local workspaces (.plans/forge-local-workspace.md §8): get_context and list_portals name them, and a remote
+     * write to a portal that has one says so (the change becomes an instance change for workspace_status).
+     */
+    function decorate(name: string, write: boolean, args: any, result: any): void {
+        if (!result || typeof result !== 'object') return;
+        try {
+            if (name === 'get_context' || name === 'list_portals') {
+                const ws = knownWorkspaces(config.instance);
+                if (!ws.length) return;
+                if (name === 'get_context')
+                    result.workspaces = ws.map((w) => ({ portal: w.portal.slug, dir: w.label, app: w.app }));
+                const list = Array.isArray(result) ? result : Array.isArray(result.portals) ? result.portals : null;
+                if (list)
+                    for (const p of list) {
+                        const w = ws.find((x) => x.portal.id === p.id || x.portal.slug === p.slug);
+                        if (w && p && typeof p === 'object') p.workspace = w.label;
+                    }
+                return;
+            }
+            if (!write) return;
+            const warn = remoteWriteWarning(config.instance, name, args, result);
+            if (warn) result.workspace = warn;
+        } catch (e) {
+            log(`workspace lookup failed: ${(e as Error).message}`);
+        }
+    }
+
+    server.setRequestHandler(CallToolRequestSchema, async (req) => {
+        const tool = TOOLS.find((t) => t.name === req.params.name);
+        if (!tool) return text({ error: { code: 'unknown_tool', message: `No tool ${req.params.name}` } }, true);
+        if (blocked) await checkStatus();
+        if (blocked) return text({ error: { code: 'forge_unavailable', message: blocked } }, true);
+        const args: any = { ...(req.params.arguments || {}) };
+        const validate = validators.get(tool.name)!;
+        const valid = (validate as (data: unknown) => boolean)(args);
+        if (!valid) {
+            return text(
+                {
+                    error: {
+                        code: 'invalid_input',
+                        message: 'Input does not match the schema',
+                        details: validate.errors,
+                    },
+                },
+                true
+            );
+        }
+        if (tool.write && config.forceDryRun) args.dryRun = true;
+        try {
+            const result: any = await tool.run(client, args);
+            // A real write already showed its diffs in the dry run: drop the hunks to keep the context small.
+            if (tool.write && result && result.dryRun === false && result.plan && Array.isArray(result.plan.files)) {
+                for (const f of result.plan.files) delete f.hunk;
+            }
+            decorate(tool.name, tool.write, args, result);
+            return text(tool.write && config.forceDryRun ? { forcedDryRun: true, ...result } : result);
+        } catch (e) {
+            if (e instanceof ForgeError) {
+                if (e.code === 'forge_mcp_disabled') blocked = e.message;
+                return text(
+                    { error: { status: e.status, code: e.code, message: e.message, details: e.details } },
+                    true
+                );
+            }
+            return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
+        }
+    });
+
+    await checkStatus();
+    await server.connect(new StdioServerTransport());
+    log(`ready (${TOOLS.length} tools)`);
+}
