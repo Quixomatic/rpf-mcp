@@ -1,4 +1,5 @@
 import type { ForgeClient } from '@x-312987/forge-core/client.ts';
+import { COMPONENT_KEY_RE, COMPONENT_KINDS, COMPONENT_NAMESPACE_RE } from '@x-312987/forge-core/create/component-id.ts';
 import { pull as workspacePull } from '@x-312987/forge-core/workspace/pull.ts';
 import { status as workspaceStatus } from '@x-312987/forge-core/workspace/status.ts';
 import { diff as workspaceDiff } from '@x-312987/forge-core/workspace/diff.ts';
@@ -430,6 +431,21 @@ export const TOOLS: Tool[] = [
         run: (c, a) => c.get('/table', { name: a.table }),
     },
     {
+        name: 'list_cell_renderers',
+        description:
+            "List cell renderers: which renderer (from a renderer kit) draws a list column's cells instead of the plain value. Returns the rows (a table's chain and the type rules, or every row), whether each one wins for its column on the portal (shadowedBy names the row that does), and every kit's catalog (renderers with label, compatible types, requires, options). Display only: lists keep inline edit, sorting and export. describe_component also shows a kit's catalog (exports.cellRenderers).",
+        inputSchema: obj({
+            table: {
+                type: 'string',
+                pattern: '^[a-z0-9_]{2,80}$',
+                description: 'List table (rows on it, its parents and type rules)',
+            },
+            portal: { ...PORTAL, description: 'Rank the rows for this portal' },
+        }),
+        write: false,
+        run: (c, a) => c.get('/cell-renderers', { table: a.table, portal: a.portal }),
+    },
+    {
         name: 'get_preview',
         description:
             'Where to look at a portal or page (portal URL for active portals, Studio designer URL for drafts) and the build state and diagnostics of every component placed on the page. Use after building and placing.',
@@ -457,16 +473,24 @@ export const TOOLS: Tool[] = [
     {
         name: 'create_component',
         description:
-            'Create a component with starter files (compiled). Prefer reusing an existing component (list_components). Then write its files.',
+            "Create a component with starter files (compiled) in the target app. Prefer reusing an existing component (list_components). Then write its files. The id is <namespace>/<key>: 409 exists (with takenBy and a suggestion) when taken, 409 restricted_namespace for React Portal's namespaces (app, charts, sn, …) outside React Portal; another app's scope as the namespace is allowed with a plan warning.",
         inputSchema: obj(
             {
                 name: { type: 'string', minLength: 2, maxLength: 80 },
-                kind: { type: 'string', enum: ['widget', 'primitive', 'block', 'layout', 'utility'] },
-                key: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,60}$' },
-                namespace: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$', description: 'Default "app"' },
+                kind: { type: 'string', enum: [...COMPONENT_KINDS] },
+                key: {
+                    type: 'string',
+                    pattern: COMPONENT_KEY_RE.source,
+                    description: 'Default: from the name ("Order List" → order-list)',
+                },
+                namespace: {
+                    type: 'string',
+                    pattern: COMPONENT_NAMESPACE_RE.source,
+                    description: "Default: the target app's scope name (x_acme_crm); in React Portal itself, app",
+                },
                 description: { type: 'string', maxLength: 500 },
             },
-            ['name', 'kind', 'key']
+            ['name', 'kind']
         ),
         write: true,
         run: write('create_component'),
@@ -1058,6 +1082,42 @@ export const TOOLS: Tool[] = [
         ),
         write: true,
         run: write('set_criteria'),
+    },
+    {
+        name: 'set_cell_renderer',
+        description:
+            'Map a list column to a cell renderer on a portal: a field row (table + field, dot-walk allowed: "primary_quote.customer_cost") or a type rule (fieldType, optional refTable; table optional). renderer is "kit#name" (e.g. "saleswon/crm-cells#stage"); the kit is a component exporting cellRenderers (list_cell_renderers shows the catalogs). An existing row for the same table + field (or type) listing the portal is updated; otherwise a row is created in your current application. pages (routes) limits it to those pages (trials). Every list on the portal follows after the automatic reprocess.',
+        inputSchema: obj(
+            {
+                portal: PORTAL,
+                table: { type: 'string', pattern: '^[a-z0-9_]{2,80}$' },
+                field: { type: 'string', pattern: '^[a-z0-9_]+(\\.[a-z0-9_]+){0,3}$' },
+                fieldType: { type: 'string', pattern: '^[a-z0-9_]{2,40}$' },
+                refTable: { type: 'string', pattern: '^[a-z0-9_]{2,80}$' },
+                renderer: {
+                    type: 'string',
+                    maxLength: 300,
+                    description: '"kit#name", e.g. "saleswon/crm-cells#money"',
+                },
+                options: { type: 'object', description: "Merged over the renderer's defaults" },
+                pages: { type: 'array', maxItems: 40, items: { type: 'string', maxLength: 160 } },
+                roles: ROLES('Who gets the renderer'),
+                order: { type: 'integer' },
+                active: { type: 'boolean' },
+                id: Ref('Update this row (sys_id) instead of matching by table + field'),
+            },
+            ['portal', 'renderer']
+        ),
+        write: true,
+        run: write('set_cell_renderer'),
+    },
+    {
+        name: 'remove_cell_renderer',
+        description:
+            'Turn a list cell renderer row off (active=false; never deleted). id: a row sys_id from list_cell_renderers.',
+        inputSchema: obj({ id: Ref('The row sys_id') }, ['id']),
+        write: true,
+        run: write('remove_cell_renderer'),
     },
     {
         name: 'apply_spec',
