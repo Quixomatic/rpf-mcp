@@ -1,12 +1,16 @@
-import type { ForgeClient } from '@x-312987/forge-core/client.ts';
-import { COMPONENT_KEY_RE, COMPONENT_KINDS, COMPONENT_NAMESPACE_RE } from '@x-312987/forge-core/create/component-id.ts';
-import { pull as workspacePull } from '@x-312987/forge-core/workspace/pull.ts';
-import { status as workspaceStatus } from '@x-312987/forge-core/workspace/status.ts';
-import { diff as workspaceDiff } from '@x-312987/forge-core/workspace/diff.ts';
-import { resolveEntries as workspaceResolve } from '@x-312987/forge-core/workspace/resolve.ts';
-import { push as workspacePush } from '@x-312987/forge-core/workspace/push.ts';
-import { check as workspaceCheck } from '@x-312987/forge-core/workspace/check.ts';
-import { rename as workspaceRename } from '@x-312987/forge-core/workspace/rename.ts';
+import type { ForgeClient } from '@quixomatic/forge-core/client.ts';
+import {
+    COMPONENT_KEY_RE,
+    COMPONENT_KINDS,
+    COMPONENT_NAMESPACE_RE,
+} from '@quixomatic/forge-core/create/component-id.ts';
+import { pull as workspacePull } from '@quixomatic/forge-core/workspace/pull.ts';
+import { status as workspaceStatus } from '@quixomatic/forge-core/workspace/status.ts';
+import { diff as workspaceDiff } from '@quixomatic/forge-core/workspace/diff.ts';
+import { resolveEntries as workspaceResolve } from '@quixomatic/forge-core/workspace/resolve.ts';
+import { push as workspacePush } from '@quixomatic/forge-core/workspace/push.ts';
+import { check as workspaceCheck } from '@quixomatic/forge-core/workspace/check.ts';
+import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rename.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
@@ -1086,7 +1090,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'set_cell_renderer',
         description:
-            'Map a list column to a cell renderer on a portal: a field row (table + field, dot-walk allowed: "primary_quote.customer_cost") or a type rule (fieldType, optional refTable; table optional). renderer is "kit#name" (e.g. "saleswon/crm-cells#stage"); the kit is a component exporting cellRenderers (list_cell_renderers shows the catalogs). An existing row for the same table + field (or type) listing the portal is updated; otherwise a row is created in your current application. pages (routes) limits it to those pages (trials). Every list on the portal follows after the automatic reprocess.',
+            'Map a list column to a cell renderer on a portal: a field row (table + field, dot-walk allowed: "primary_quote.customer_cost") or a type rule (fieldType, optional refTable; table optional). renderer is "kit#name" (e.g. "acme/crm-cells#stage"); the kit is a component exporting cellRenderers (list_cell_renderers shows the catalogs). An existing row for the same table + field (or type) listing the portal is updated; otherwise a row is created in your current application. pages (routes) limits it to those pages (trials). Every list on the portal follows after the automatic reprocess.',
         inputSchema: obj(
             {
                 portal: PORTAL,
@@ -1097,7 +1101,7 @@ export const TOOLS: Tool[] = [
                 renderer: {
                     type: 'string',
                     maxLength: 300,
-                    description: '"kit#name", e.g. "saleswon/crm-cells#money"',
+                    description: '"kit#name", e.g. "acme/crm-cells#money"',
                 },
                 options: { type: 'object', description: "Merged over the renderer's defaults" },
                 pages: { type: 'array', maxItems: 40, items: { type: 'string', maxLength: 160 } },

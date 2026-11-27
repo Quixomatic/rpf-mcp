@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig as loadCoreConfig, type Config } from '@x-312987/forge-core/config.ts';
-import { configureWorkspace } from '@x-312987/forge-core/workspace/layout.ts';
+import { loadConfig as loadCoreConfig, type Config } from '@quixomatic/forge-core/config.ts';
+import { configureWorkspace } from '@quixomatic/forge-core/workspace/layout.ts';
 
 /**
  * forge-mcp's settings, run from the React Portal repo: the environment (Claude Code passes it from .mcp.json's
@@ -10,7 +10,7 @@ import { configureWorkspace } from '@x-312987/forge-core/workspace/layout.ts';
  * TypeScript and the host's types (forge-core's defaults are for rpforge, which works from any folder).
  */
 
-export * from '@x-312987/forge-core/config.ts';
+export * from '@quixomatic/forge-core/config.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const ENV_FILE = join(here, '..', '.env');

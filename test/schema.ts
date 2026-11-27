@@ -8,7 +8,7 @@
  */
 import Ajv from 'ajv';
 import { TOOLS } from '../src/tools.ts';
-import { listGuides, readGuide } from '@x-312987/forge-core/guides.ts';
+import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
 
 let failures = 0;
 function ok(label: string, cond: unknown, detail?: unknown): void {

@@ -9,11 +9,11 @@ import {
     ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import Ajv from 'ajv';
-import { configProblem, type Config } from '@x-312987/forge-core/config.ts';
-import { ForgeClient, ForgeError } from '@x-312987/forge-core/client.ts';
-import { knownWorkspaces, remoteWriteWarning } from '@x-312987/forge-core/workspace/remote.ts';
-import { describeAuth } from '@x-312987/forge-core/auth.ts';
-import { listGuides, readGuide } from '@x-312987/forge-core/guides.ts';
+import { configProblem, type Config } from '@quixomatic/forge-core/config.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
+import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/forge-core/workspace/remote.ts';
+import { describeAuth } from '@quixomatic/forge-core/auth.ts';
+import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
 import { TOOLS } from './tools.ts';
 import { designThemePrompt } from './themes.ts';
 

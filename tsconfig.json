@@ -9,8 +9,8 @@
         "skipLibCheck": true,
         "types": ["bun"],
         "paths": {
-            "@x-312987/forge-core": ["../forge-core/src/index.ts"],
-            "@x-312987/forge-core/*": ["../forge-core/src/*"]
+            "@quixomatic/forge-core": ["../forge-core/src/index.ts"],
+            "@quixomatic/forge-core/*": ["../forge-core/src/*"]
         }
     },
     "include": ["src", "test"]
