@@ -11,6 +11,8 @@ import { resolveEntries as workspaceResolve } from '@quixomatic/forge-core/works
 import { push as workspacePush } from '@quixomatic/forge-core/workspace/push.ts';
 import { check as workspaceCheck } from '@quixomatic/forge-core/workspace/check.ts';
 import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rename.ts';
+import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
+import { agentPage, devJson, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
@@ -1385,4 +1387,215 @@ TOOLS.push({
     ),
     write: true,
     run: (client, args) => workspacePush(client, args),
+});
+
+/* ---------------- rpf dev: agent browser control (D7) ---------------- */
+
+/**
+ * The workspace's running `rpf dev` server, driven in a browser rpf controls: a visible window the user can watch
+ * by default (FORGE_DEV_HEADLESS=1 for none, FORGE_DEV_ATTACH=<http://127.0.0.1:port> to use a running browser).
+ * One browser and page per workspace, kept between calls. The page enters READ-ONLY (rpf refuses its writes:
+ * Table API writes, server actions other than initialize / get), so none of these tools changes instance data.
+ */
+const devPage = (args: any) =>
+    agentPage(workspaceDir(String(args.workspace)), {
+        headless: process.env.FORGE_DEV_HEADLESS === '1',
+        attach: process.env.FORGE_DEV_ATTACH || undefined,
+    });
+
+const SELECTOR: Schema = {
+    type: 'string',
+    minLength: 1,
+    maxLength: 500,
+    description:
+        'An element: a CSS selector (it pierces the portal shadow roots), "text=<visible text>" or "role=<role>[name=<accessible name>]"',
+};
+
+/** A tool result with a PNG for MCP clients (the server turns `image` into an image content block). */
+const withImage = (data: Record<string, unknown>, png: string) => ({
+    ...data,
+    image: { mimeType: 'image/png', data: png },
+});
+
+/** Throws when a dev_act action lacks an argument. */
+function need(ok: unknown, action: string, what: string): void {
+    if (!ok) throw new Error(`${action} needs ${what}`);
+}
+
+TOOLS.push({
+    name: 'dev_status',
+    description:
+        "The workspace's rpf dev server: URL, portal, module generation, compiled components, staged server scripts, problems (compile errors, missing components), proxy and compile timings. Read-only. Start the server with `rpf dev` in the workspace first.",
+    inputSchema: obj({ workspace: WORKSPACE }, ['workspace']),
+    write: false,
+    run: async (_c, args) => {
+        const s = readDevSession(workspaceDir(String(args.workspace)));
+        if (!s) throw new Error(`No rpf dev server runs for ${args.workspace}: start \`rpf dev\` in that workspace`);
+        const status = await devJson(s, '/__rpf/status');
+        return { url: s.url, slug: s.slug, startedAt: s.startedAt, ...status };
+    },
+});
+
+TOOLS.push({
+    name: 'dev_open',
+    description:
+        "Open a route of the workspace's rpf dev page in the controlled browser (read-only) and wait until it's idle (no server call or data request in flight). Returns the URL, title, problems, console errors, the server-call log and record watch state. screenshot: true adds a PNG.",
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            route: {
+                type: 'string',
+                maxLength: 300,
+                description: 'Portal-relative route (empty = home), e.g. "opportunities" or "orders/42"',
+            },
+            width: { type: 'integer', minimum: 320, maximum: 3840 },
+            height: { type: 'integer', minimum: 320, maximum: 2160 },
+            theme: {
+                type: 'string',
+                enum: ['light', 'dark'],
+                description: 'Force the mode on the portal (never stored)',
+            },
+            screenshot: { type: 'boolean' },
+        },
+        ['workspace']
+    ),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        const report = await page.open({
+            route: args.route || '',
+            width: args.width,
+            height: args.height,
+            theme: args.theme,
+        });
+        return args.screenshot ? withImage(report as any, await page.screenshot()) : report;
+    },
+});
+
+TOOLS.push({
+    name: 'dev_act',
+    description:
+        'Act on the open dev page like a user: click, double-click, hover, type (into the focused element, or click a selector first), press a key ("Enter", "Escape", "Control+a"), scroll, or select a <select> option; then wait for idle and report. The page stays read-only: writes it triggers are refused by rpf (rpf_read_only) and show in the server-call log.',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            action: { type: 'string', enum: ['click', 'dblclick', 'hover', 'type', 'press', 'scroll', 'select'] },
+            selector: SELECTOR,
+            text: { type: 'string', maxLength: 5000, description: 'type: the text; select: the option value or label' },
+            key: { type: 'string', maxLength: 40, description: 'press: the key or combination' },
+            dy: { type: 'integer', description: 'scroll: pixels down (negative = up)' },
+            screenshot: { type: 'boolean' },
+        },
+        ['workspace', 'action']
+    ),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        const a = String(args.action);
+        if (a === 'click') {
+            need(args.selector, a, 'selector');
+            await page.click(args.selector);
+        } else if (a === 'dblclick') {
+            need(args.selector, a, 'selector');
+            await page.click(args.selector, { clickCount: 2 });
+        } else if (a === 'hover') {
+            need(args.selector, a, 'selector');
+            await page.hover(args.selector);
+        } else if (a === 'type') {
+            need(args.text, a, 'text');
+            await page.type(args.text, args.selector);
+        } else if (a === 'press') {
+            need(args.key, a, 'key');
+            await page.press(args.key);
+        } else if (a === 'scroll') await page.scroll(args.dy || 400, 0, args.selector);
+        else if (a === 'select') {
+            need(args.selector && args.text, a, 'selector and text');
+            await page.select(args.selector, args.text);
+        }
+        await page.waitIdle(10000);
+        const report = await page.report();
+        return args.screenshot ? withImage(report as any, await page.screenshot()) : report;
+    },
+});
+
+TOOLS.push({
+    name: 'dev_screenshot',
+    description:
+        'A PNG of the open dev page (viewport, or fullPage). The rpf diagnostics dock is hidden unless withDock.',
+    inputSchema: obj({ workspace: WORKSPACE, fullPage: { type: 'boolean' }, withDock: { type: 'boolean' } }, [
+        'workspace',
+    ]),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        const r = await page.report();
+        const png = await page.screenshot({ fullPage: !!args.fullPage, withDock: !!args.withDock });
+        return withImage({ url: r.url, title: r.title }, png);
+    },
+});
+
+TOOLS.push({
+    name: 'dev_inspect',
+    description:
+        'Read the open dev page: the accessibility tree (roles, names, values, states; for finding what to click), the problems overlay, console messages and errors, the network log (method, URL, status, time), the server-call log, record watch channels, and whether it is idle. Read-only.',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            include: {
+                type: 'array',
+                items: { type: 'string', enum: ['accessibility', 'problems', 'console', 'network', 'server', 'amb'] },
+                description: 'What to return (default: all)',
+            },
+        },
+        ['workspace']
+    ),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        const all = ['accessibility', 'problems', 'console', 'network', 'server', 'amb'];
+        const want = new Set<string>(args.include && args.include.length ? args.include : all);
+        const r = await page.report();
+        const out: Record<string, unknown> = { url: r.url, title: r.title, idle: r.idle, readOnly: r.readOnly };
+        if (want.has('accessibility')) out.accessibility = await page.accessibility();
+        if (want.has('problems')) out.problems = r.problems;
+        if (want.has('console')) out.console = { page: r.console, cdp: page.consoleMessages().slice(-100) };
+        if (want.has('network')) out.network = page.networkLog().slice(-150);
+        if (want.has('server')) out.serverLog = r.serverLog;
+        if (want.has('amb')) out.amb = r.amb;
+        return out;
+    },
+});
+
+TOOLS.push({
+    name: 'dev_eval',
+    description:
+        'Evaluate a JavaScript expression in the open dev page (promises awaited) and return its JSON value, e.g. "window.__RPF_AGENT__.serverLog()" or "document.title". The page is read-only: instance writes from it are refused by rpf.',
+    inputSchema: obj({ workspace: WORKSPACE, expression: { type: 'string', minLength: 1, maxLength: 20000 } }, [
+        'workspace',
+        'expression',
+    ]),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        return { value: await page.evaluate(String(args.expression)) };
+    },
+});
+
+TOOLS.push({
+    name: 'dev_wait_idle',
+    description:
+        'Wait until the open dev page has nothing in flight (server calls, data requests) for quietMs (default 600), up to timeoutMs (default 20000).',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            timeoutMs: { type: 'integer', minimum: 100, maximum: 120000 },
+            quietMs: { type: 'integer', minimum: 0, maximum: 10000 },
+        },
+        ['workspace']
+    ),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        return { idle: await page.waitIdle(args.timeoutMs || 20000, args.quietMs ?? 600) };
+    },
 });

@@ -15,6 +15,7 @@ import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/forge-core/work
 import { describeAuth } from '@quixomatic/forge-core/auth.ts';
 import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
 import { TOOLS } from './tools.ts';
+import { closeAgentBrowsers } from '@quixomatic/forge-core/dev/agent.ts';
 import { designThemePrompt } from './themes.ts';
 
 /**
@@ -70,6 +71,7 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
                 'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
                 'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
                 'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
+                'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_act to click / type / press, dev_inspect for the accessibility tree, console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
                 'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
                 'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
                 "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",
@@ -148,7 +150,19 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
     });
 
     function text(value: unknown, isError = false) {
-        // Compact JSON: tool results go straight into the model's context.
+        // Compact JSON: tool results go straight into the model's context. A result's image field ({ mimeType, data })
+        // becomes an image content block (the rpf dev tools' screenshots) instead of base64 in the JSON.
+        const v: any = value;
+        if (v && typeof v === 'object' && v.image && typeof v.image.data === 'string') {
+            const { image, ...rest } = v;
+            return {
+                content: [
+                    { type: 'text' as const, text: JSON.stringify(rest) },
+                    { type: 'image' as const, data: image.data, mimeType: image.mimeType || 'image/png' },
+                ],
+                isError,
+            };
+        }
         return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError };
     }
 
@@ -223,5 +237,10 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
 
     await checkStatus();
     await server.connect(new StdioServerTransport());
+    // The rpf dev tools' browsers (windows rpf launched) close with the server.
+    const shutdown = () => void closeAgentBrowsers().finally(() => process.exit(0));
+    process.stdin.once('close', shutdown);
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
     log(`ready (${TOOLS.length} tools)`);
 }
