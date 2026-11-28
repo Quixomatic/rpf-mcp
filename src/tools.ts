@@ -12,7 +12,7 @@ import { push as workspacePush } from '@quixomatic/forge-core/workspace/push.ts'
 import { check as workspaceCheck } from '@quixomatic/forge-core/workspace/check.ts';
 import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rename.ts';
 import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
-import { agentPage, devJson, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
+import { agentPage, devJson, devSend, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 
 /**
@@ -1175,14 +1175,28 @@ export const TOOLS: Tool[] = [
 TOOLS.push({
     name: 'workspace_pull',
     description:
+        'Component workspaces: give app + components (and no portal) to pull components of one scoped application into a component-only workspace (components/@<ns>/<key>/ only, no portal.mjs; status / check / push work the same and push into that app and update set; a new component is just a new folder with component.json + main.tsx; rpf dev shows the component stage, see dev_stage); in such a folder, workspace_pull with only workspace-level arguments re-syncs every tracked component. Portals: ' +
         'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved).',
     inputSchema: obj(
         {
             portal: PORTAL,
+            app: {
+                type: 'string',
+                maxLength: 100,
+                description:
+                    'Component workspaces (no portal): the owning scoped application (scope name or sys_id); never Global or React Portal',
+            },
+            components: {
+                type: 'array',
+                maxItems: 200,
+                items: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,39}/[a-z][a-z0-9-]{0,79}$' },
+                description: 'Component workspaces: component ids (<namespace>/<key>) of that app to add and pull',
+            },
             name: {
                 type: 'string',
                 pattern: '^[a-z][a-z0-9-]{0,59}$',
-                description: 'Folder name in the workspaces folder (default: the portal slug)',
+                description:
+                    'Folder name in the workspaces folder (default: the portal slug; required for a new component workspace)',
             },
             out: {
                 type: 'string',
@@ -1219,7 +1233,7 @@ TOOLS.push({
                 description: 'Resync: leave records and files removed locally removed (default: restore them)',
             },
         },
-        ['portal']
+        []
     ),
     write: false,
     localWrite: true,
@@ -1433,6 +1447,85 @@ TOOLS.push({
         if (!s) throw new Error(`No rpf dev server runs for ${args.workspace}: start \`rpf dev\` in that workspace`);
         const status = await devJson(s, '/__rpf/status');
         return { url: s.url, slug: s.slug, startedAt: s.startedAt, ...status };
+    },
+});
+
+TOOLS.push({
+    name: 'dev_stage',
+    description:
+        'The component stage of a component workspace\'s rpf dev server: pick the component and set what it renders with: options (over its defaults), URL params and context (table, sysId, view, query, extra q pairs), the theme of any portal (themePortal: slug) or a theme key, light / dark, and a device width. Saved to the workspace\'s stage.json (local only, never pushed); the page rebuilds. Returns the state and the URLs: stageUrl (the chrome with the form) and frameUrl (the component alone; dev_open with route "stage" opens the same). Fields left out keep their value; pass reset: true to start from an empty state.',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            component: {
+                type: 'string',
+                maxLength: 121,
+                description: 'The component (<namespace>/<key>); default: the current one',
+            },
+            options: { type: 'object', description: 'Option values (replace the stored options object)' },
+            params: {
+                type: 'object',
+                properties: {
+                    table: { type: 'string', maxLength: 80 },
+                    sysId: { type: 'string', maxLength: 32 },
+                    view: { type: 'string', maxLength: 80 },
+                    query: { type: 'string', maxLength: 2000 },
+                    q: {
+                        type: 'array',
+                        maxItems: 50,
+                        items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string', maxLength: 1000 } },
+                        description: 'Extra [name, value] pairs (carried in the q param)',
+                    },
+                },
+                description: 'URL params and context (replace the stored params)',
+            },
+            themePortal: {
+                type: 'string',
+                maxLength: 40,
+                description: 'Render with this portal\'s slug and theme ("" = none)',
+            },
+            theme: { type: 'string', maxLength: 80, description: 'Or with this theme key ("" = none)' },
+            mode: { type: 'string', enum: ['light', 'dark', 'system'] },
+            width: {
+                description:
+                    "phone (390), tablet (820), laptop (1280), full, or a pixel width (the stage chrome's frame)",
+                anyOf: [
+                    { type: 'string', enum: ['phone', 'tablet', 'laptop', 'full'] },
+                    { type: 'integer', minimum: 240, maximum: 3840 },
+                ],
+            },
+            reset: { type: 'boolean', description: 'Start from an empty state before applying the fields given' },
+        },
+        ['workspace']
+    ),
+    write: false,
+    localWrite: true,
+    run: async (_c, args) => {
+        const s = readDevSession(workspaceDir(String(args.workspace)));
+        if (!s) throw new Error(`No rpf dev server runs for ${args.workspace}: start \`rpf dev\` in that workspace`);
+        const q = args.component ? '?c=' + encodeURIComponent(String(args.component)) : '';
+        const info: any = await devJson(s, '/__rpf/stage/info' + q);
+        if (args.component && info.current !== args.component)
+            throw new Error(
+                `No component ${args.component} in this workspace (${(info.components || []).map((c: any) => c.uniqueId).join(', ')})`
+            );
+        const state: any = args.reset ? { options: {}, params: {} } : { ...info.state };
+        for (const k of ['options', 'params', 'mode', 'width']) if (args[k] !== undefined) state[k] = args[k];
+        for (const k of ['themePortal', 'theme']) if (args[k] !== undefined) state[k] = args[k] || undefined;
+        const saved: any = await devSend(s, '/__rpf/stage/state', 'PUT', { component: info.current, state });
+        const after: any = await devJson(s, '/__rpf/stage/info');
+        return {
+            component: after.current,
+            state: after.state,
+            slug: saved.slug,
+            stageUrl: `${s.url}/__rpf/stage?c=${encodeURIComponent(after.current)}`,
+            frameUrl: `${s.url}/x/312987/portal/site/${encodeURIComponent(saved.slug)}/params/page-id/stage`,
+            components: (after.components || []).map((c: any) => ({
+                uniqueId: c.uniqueId,
+                kind: c.kind,
+                name: c.name,
+            })),
+        };
     },
 });
 
