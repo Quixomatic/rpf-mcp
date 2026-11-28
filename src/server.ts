@@ -14,7 +14,7 @@ import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
 import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/forge-core/workspace/remote.ts';
 import { describeAuth } from '@quixomatic/forge-core/auth.ts';
 import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
-import { TOOLS } from './tools.ts';
+import { TOOLS, toolHost } from './tools.ts';
 import { closeAgentBrowsers } from '@quixomatic/forge-core/dev/agent.ts';
 import { designThemePrompt } from './themes.ts';
 
@@ -28,8 +28,12 @@ import { designThemePrompt } from './themes.ts';
 
 export const VERSION = '0.3.0';
 
-/** rpf tools Claude Code loads without a ToolSearch in Forge sessions (the ones nearly every turn calls). */
-export const ALWAYS_LOAD_IN_FORGE = ['dev_open', 'read_doc', 'workspace_check'];
+/**
+ * rpf tools Claude Code loads without a ToolSearch in Forge sessions (the ones nearly every turn calls). New
+ * components start from scaffold_component and component workspaces preview with dev_stage, so both load up front.
+ * orientation doesn't: Forge already puts it in the system prompt.
+ */
+export const ALWAYS_LOAD_IN_FORGE = ['dev_open', 'dev_stage', 'read_doc', 'scaffold_component', 'workspace_check'];
 
 /**
  * The MCP server's instructions (the client puts them in its system prompt once).
@@ -44,15 +48,16 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
     if (forge)
         return [
             'rpf tools for React Portal on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
-            "The work happens in a local workspace: the session's system prompt sets the workflow. Instance writes (create_*, update_*, apply_spec, place_component) only exist when the user allows remote writes, and every write accepts dryRun: true. Nothing is ever published or deleted.",
+            "The work happens in a local workspace: the session's system prompt sets the workflow and already holds the orientation (don't call orientation). New components: scaffold_component. Instance writes (create_*, update_*, apply_spec, place_component) only exist when the user allows remote writes, and every write accepts dryRun: true. Nothing is ever published or deleted.",
             dry,
         ]
             .filter(Boolean)
             .join(' ');
     return [
         'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
-        'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
-        'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
+        'Workflow: orientation first (the hard rules, the workspace, the instance, the component anatomy, the examples, a catalog summary and a reading list; read what its reading list names for the task); get_context for identity and scope; list_components to reuse; search_docs / lookup_api / read_doc before writing code.',
+        'In a local workspace: scaffold_component for a new component (every file its kind needs, or from an example), dev_stage to preview components of a component workspace, workspace_check before any push.',
+        'Remote authoring: create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
         'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
         'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_act to click / type / press, dev_inspect for the accessibility tree, console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
         'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
@@ -64,8 +69,11 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
         .join(' ');
 }
 
-export async function startServer(config: Config, opts: { name?: string } = {}): Promise<void> {
+export async function startServer(config: Config, opts: { name?: string; rpfVersion?: string } = {}): Promise<void> {
     const problem = configProblem(config);
+    toolHost.rpfVersion = opts.rpfVersion || VERSION;
+    toolHost.forge = process.env.RPFORGE_MCP_HOST === 'forge';
+    toolHost.instanceConfigured = !problem;
     const client = new ForgeClient(config);
     const tag = opts.name || 'forge-mcp';
     const log = (msg: string) => process.stderr.write(`[${tag}] ${msg}\n`);
@@ -224,8 +232,9 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
         const tool = TOOLS.find((t) => t.name === req.params.name);
         if (!tool) return text({ error: { code: 'unknown_tool', message: `No tool ${req.params.name}` } }, true);
-        if (blocked) await checkStatus();
-        if (blocked) return text({ error: { code: 'forge_unavailable', message: blocked } }, true);
+        // Local knowledge tools (orientation, examples, scaffold_component) keep working without the instance.
+        if (blocked && !tool.offline) await checkStatus();
+        if (blocked && !tool.offline) return text({ error: { code: 'forge_unavailable', message: blocked } }, true);
         const args: any = { ...(req.params.arguments || {}) };
         const validate = validators.get(tool.name)!;
         const valid = (validate as (data: unknown) => boolean)(args);

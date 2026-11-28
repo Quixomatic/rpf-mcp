@@ -14,6 +14,24 @@ import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rena
 import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
 import { agentPage, devJson, devSend, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { findWorkspace } from '@quixomatic/forge-core/profiles/profiles.ts';
+import { ORIENT_TOPICS, orient, renderOrientation } from '@quixomatic/forge-core/orient.ts';
+import { findExample, listExamples, readExampleFile } from '@quixomatic/forge-core/examples.ts';
+import {
+    KINDS,
+    resolveNewComponentId,
+    scaffoldComponent,
+    workspaceAppScope,
+    workspaceReactPortal,
+} from '@quixomatic/forge-core/create/scaffold.ts';
+
+/**
+ * Facts about the process the tools run in, set by the server at start (server.ts): rpf's version for the
+ * orientation, whether the client is Forge, and whether the instance answered (offline tools skip it when not).
+ */
+export const toolHost = { rpfVersion: '', forge: false, instanceConfigured: false };
 
 /**
  * The Forge tool registry (adapted for MCP): Claude Code / Desktop ask
@@ -33,6 +51,11 @@ export interface Tool {
     write: boolean;
     /** Writes local files only (workspace tools): not an instance write, but not read-only either. */
     localWrite?: boolean;
+    /**
+     * Works without the instance (orientation, examples, scaffold_component): runs even while Forge is unreachable or
+     * disabled, so Claude Code keeps its local knowledge tools. It must not need the client, or handle its absence.
+     */
+    offline?: boolean;
     run: (client: ForgeClient, args: any) => Promise<unknown>;
 }
 
@@ -1505,6 +1528,121 @@ TOOLS.push({
     ),
     write: true,
     run: (client, args) => workspacePush(client, args),
+});
+
+/* ---------------- The knowledge layer: orientation, examples, scaffolding (.plans/forge-portal-builder.md B1) ---------------- */
+
+/**
+ * The workspace a knowledge tool works on: the given one, else the workspace the server was started in (Claude Code
+ * starts `rpf mcp` in the project folder), else none.
+ * @param arg the `workspace` argument
+ * @returns the folder, or '' when there's none
+ */
+function knowledgeWorkspace(arg: unknown): string {
+    if (arg) return workspaceDir(String(arg));
+    return findWorkspace(process.cwd()) || '';
+}
+
+TOOLS.push({
+    name: 'orientation',
+    description:
+        'Call this first, before working in a React Portal workspace: the hard rules, the workspace (kind, portal, app, update set, pages, local components), the instance (React Portal version, Forge API level, features, your capabilities), the component anatomy card (files, component.json fields incl. serverMode vs the record field server_mode, server.js, useServer, imports, previewing on the stage), the examples index, a catalog summary (instance counts, key React Portal pieces per area, the host kit modules) and a reading list of doc paths by intent. topic expands one block in full (rules, workspace, instance, anatomy, examples, catalog, patterns, recipes, reading). Read-only; works without an instance (the bundled blocks still come back).',
+    inputSchema: obj({
+        topic: { type: 'string', enum: [...ORIENT_TOPICS], description: 'Expand one block in full' },
+        workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+    }),
+    write: false,
+    offline: true,
+    run: async (client, args) => {
+        const dir = knowledgeWorkspace(args.workspace);
+        const or = await orient({
+            rpfVersion: toolHost.rpfVersion,
+            dir,
+            client: toolHost.instanceConfigured ? client : null,
+            surface: toolHost.forge ? 'forge' : 'mcp',
+        });
+        return { reactPortal: or.reactPortal, workspace: dir || null, text: renderOrientation(or, args.topic) };
+    },
+});
+
+TOOLS.push({
+    name: 'examples',
+    description:
+        "rpf's examples: small, complete, original React Portal setups in the exact workspace file formats (a widget whose server.js reads the user with useServer and a pending state, widget options, a primitive + utility imported by a widget, a header-slot widget, a bespoke layout with regions and side panels, list and record pages in portal.mjs, a side panel, a theme, a component workspace). No id: the list with what each teaches. id: its README and file list. id + file: that file's text. Start a component from one with scaffold_component { from }. Read-only, local.",
+    inputSchema: obj({
+        id: { type: 'string', maxLength: 80, description: 'An example id (from the list)' },
+        file: { type: 'string', maxLength: 300, description: 'One file of the example (a path from its file list)' },
+    }),
+    write: false,
+    offline: true,
+    run: async (_client, args) => {
+        if (!args.id)
+            return {
+                examples: listExamples().map((e) => ({
+                    id: e.id,
+                    title: e.title,
+                    teaches: e.teaches,
+                    kind: e.kind,
+                    requires: e.requires,
+                    scaffoldFrom: !!e.main,
+                })),
+            };
+        const e = findExample(String(args.id));
+        if (!e)
+            throw new Error(
+                `No example "${args.id}": ${listExamples()
+                    .map((x) => x.id)
+                    .join(', ')}`
+            );
+        if (args.file) {
+            const text = readExampleFile(e.id, String(args.file));
+            if (text === null) throw new Error(`No file "${args.file}" in ${e.id}: ${e.files.join(', ')}`);
+            return { id: e.id, file: args.file, text };
+        }
+        return { example: e, readme: readExampleFile(e.id, 'README.md') || '' };
+    },
+});
+
+TOOLS.push({
+    name: 'scaffold_component',
+    description:
+        'Create a new component in a local workspace with every file its kind needs, never from a blank file. widget: main.tsx (useServer with a pending state), server.js (a commented IIFE: input, data, options, $sp.getParameter, GlideRecordSecure), options.schema.json, styles.css and component.json with placeable and serverMode "on-demand" (switch to "on-load" when the first render needs the data); layout: regions, <Region>, <SidePanelRegion>, CSS-only options; block: useBlock + <Region>; primitive: named exports + a preview default; utility: a named hook. from: start from an example instead (examples lists them; e.g. widget-server-user, layout-regions). In a component workspace the component joins the tracked list; preview it on the stage (dev_stage) and run workspace_check. Local files only, never overwrites (an existing folder is refused); nothing reaches the instance until a push.',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            id: {
+                type: 'string',
+                pattern: '^@?([a-z][a-z0-9_-]{0,39}/)?[a-z][a-z0-9-]{0,79}$',
+                description:
+                    "The component id <namespace>/<key> (e.g. x_acme_hr/greeting); a bare key takes the workspace app's namespace",
+            },
+            kind: { type: 'string', enum: [...KINDS], description: 'Default widget; ignored with from' },
+            name: { type: 'string', maxLength: 100, description: 'Display name (default: from the key)' },
+            description: { type: 'string', maxLength: 500 },
+            from: { type: 'string', maxLength: 80, description: 'An example id to start from (see examples)' },
+        },
+        ['workspace', 'id']
+    ),
+    write: false,
+    localWrite: true,
+    offline: true,
+    run: async (_client, args) => {
+        const dir = workspaceDir(String(args.workspace));
+        if (!existsSync(join(dir, 'forge.workspace.json')))
+            throw new Error(`${args.workspace} is not a workspace (no forge.workspace.json)`);
+        const scope = workspaceAppScope(dir);
+        const id = resolveNewComponentId(String(args.id), scope);
+        if (id.problem) throw new Error(id.problem);
+        const r = await scaffoldComponent(dir, {
+            id: id.uid,
+            kind: args.kind,
+            name: args.name,
+            description: args.description,
+            from: args.from,
+            reactPortal: workspaceReactPortal(dir),
+        });
+        return { ...r, ...(id.warning ? { warning: id.warning } : {}) };
+    },
 });
 
 /* ---------------- rpf dev: agent browser control (D7) ---------------- */

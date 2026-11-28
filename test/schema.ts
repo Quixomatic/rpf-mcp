@@ -164,10 +164,21 @@ ok('search_docs: no option names, no second search', optionWords('page subtitle'
 }
 
 // The Forge app's sessions get instructions without the remote-authoring workflow.
-ok('instructions: the default keeps "get_context first"', /get_context first/.test(serverInstructions(false)));
 ok(
-    'instructions: Forge sessions drop it',
-    !/get_context first/.test(serverInstructions(false, true)) && serverInstructions(false, true).length < 600
+    'instructions: the default says "orientation first" (it replaced "get_context first")',
+    /orientation first/.test(serverInstructions(false)) && !/get_context first/.test(serverInstructions(false))
+);
+ok(
+    'instructions: Forge sessions drop it (the orientation is already in their system prompt)',
+    !/orientation first/.test(serverInstructions(false, true)) &&
+        /already holds the orientation/.test(serverInstructions(false, true)) &&
+        serverInstructions(false, true).length < 700
+);
+ok(
+    'the knowledge tools work offline; scaffold_component is a local write with a workspace',
+    ['orientation', 'examples', 'scaffold_component'].every((n) => TOOLS.find((t) => t.name === n)?.offline) &&
+        !!TOOLS.find((t) => t.name === 'scaffold_component')?.localWrite &&
+        (TOOLS.find((t) => t.name === 'scaffold_component')!.inputSchema.required as string[]).includes('workspace')
 );
 ok(
     'the tools loaded up front in Forge sessions exist',
