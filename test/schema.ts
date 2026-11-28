@@ -7,7 +7,8 @@
  *   bun run test:schema
  */
 import Ajv from 'ajv';
-import { TOOLS } from '../src/tools.ts';
+import { TOOLS, compactReport, docHeading, optionWords, rankDocHits } from '../src/tools.ts';
+import { ALWAYS_LOAD_IN_FORGE, serverInstructions } from '../src/server.ts';
 import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
 
 let failures = 0;
@@ -79,6 +80,100 @@ ok(
     'other writes still get the generic app field',
     /wrong_scope/.test((TOOLS.find((t) => t.name === 'update_portal')!.inputSchema.properties as any).app.description)
 );
+
+// read_doc takes a heading as its own headings list prints it.
+ok('read_doc: leading #s are stripped', docHeading('## Layout options') === 'Layout options');
+ok('read_doc: plain headings pass through', docHeading('Layout options') === 'Layout options');
+ok('read_doc: no heading stays none', docHeading(undefined) === undefined && docHeading('##') === undefined);
+
+// search_docs: template docs drop out, the option-words search fills the last rows (real rows, 2026-11-28 review).
+ok('search_docs: camelCase names spelled as words', optionWords('page subtitle layoutOptions') === 'layout options');
+ok('search_docs: no option names, no second search', optionWords('page subtitle') === '');
+{
+    const row = (path: string, score: number, collection = 'react-portal') => ({
+        path,
+        score,
+        collection,
+        title: path,
+    });
+    const main = [
+        row('tpl/getting-started/first-page', 16, 'template-docs'),
+        row('ref/app/docs-page', 12, 'reference'),
+        row('concepts/page-variants', 12),
+        row('primitives/home-and-search', 12),
+        row('concepts/pages-and-routes', 12),
+        row('studio/page-designer', 10),
+        row('runtime-api/page-tabs', 9),
+        row('concepts/page-tabs', 9),
+        row('api/app/docs-page', 8, 'api-manifest'),
+    ];
+    const extra = [
+        row('ref/app/docs-layout', 16, 'reference'),
+        row('concepts/layouts', 16),
+        row('concepts/page-tabs', 9),
+    ];
+    const got = rankDocHits(main, extra, undefined, 8).map((r) => r.path);
+    ok('search_docs: template docs dropped by default', !got.includes('tpl/getting-started/first-page'), got);
+    ok('search_docs: the page owning the option is listed (guide first)', got[5] === 'concepts/layouts', got);
+    ok('search_docs: the limit holds', got.length === 8, got);
+    ok(
+        'search_docs: a collection keeps template docs',
+        rankDocHits(main, [], 'template-docs', 3)[0]!.path === 'tpl/getting-started/first-page'
+    );
+}
+
+// dev_open / dev_act: counts and failures by default; dev_eval and dev_inspect name the shadow roots.
+{
+    const report = {
+        url: 'u',
+        serverLog: [
+            { kind: 'initialize', status: 200 },
+            { kind: 'execute', status: 200 },
+            { kind: 'execute', status: 500, target: 'x' },
+        ],
+        amb: {
+            state: { connection: 'open' },
+            channels: [
+                { channel: '/rw/a', status: 'subscribed' },
+                { channel: '/rw/b', status: 'pending' },
+            ],
+        },
+    };
+    const c = compactReport(report);
+    ok(
+        'dev reports: server calls as counts plus failures',
+        c.serverLog.calls === 3 &&
+            c.serverLog.ok === 2 &&
+            c.serverLog.failed.length === 1 &&
+            c.serverLog.kinds.execute === 2,
+        c
+    );
+    ok(
+        'dev reports: record watch as a count plus odd channels',
+        c.amb.channels === 2 && c.amb.connection === 'open' && c.amb.notSubscribed[0].channel === '/rw/b',
+        c
+    );
+    ok('dev reports: summarizing twice changes nothing', JSON.stringify(compactReport(c)) === JSON.stringify(c));
+    const props = (n: string) => (TOOLS.find((t) => t.name === n)!.inputSchema.properties as any) || {};
+    ok('dev_open and dev_act take verbose', !!props('dev_open').verbose && !!props('dev_act').verbose);
+    ok('dev_inspect takes find', props('dev_inspect').find?.type === 'string');
+    ok(
+        'dev_eval says the portal is in shadow roots',
+        /shadow roots/.test(TOOLS.find((t) => t.name === 'dev_eval')!.description)
+    );
+}
+
+// The Forge app's sessions get instructions without the remote-authoring workflow.
+ok('instructions: the default keeps "get_context first"', /get_context first/.test(serverInstructions(false)));
+ok(
+    'instructions: Forge sessions drop it',
+    !/get_context first/.test(serverInstructions(false, true)) && serverInstructions(false, true).length < 600
+);
+ok(
+    'the tools loaded up front in Forge sessions exist',
+    ALWAYS_LOAD_IN_FORGE.every((n) => TOOLS.some((t) => t.name === n))
+);
+ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverInstructions(true, true)));
 
 const guides = listGuides();
 ok(

@@ -28,6 +28,42 @@ import { designThemePrompt } from './themes.ts';
 
 export const VERSION = '0.3.0';
 
+/** rpf tools Claude Code loads without a ToolSearch in Forge sessions (the ones nearly every turn calls). */
+export const ALWAYS_LOAD_IN_FORGE = ['dev_open', 'read_doc', 'workspace_check'];
+
+/**
+ * The MCP server's instructions (the client puts them in its system prompt once).
+ * @param forceDryRun the server runs with FORGE_DRY_RUN
+ * @param forge the client is the Forge app (RPFORGE_MCP_HOST=forge). Forge's own system prompt sets the workflow
+ *   (a local workspace, the dev browser, workspace_check, the user pushes), so the remote-authoring workflow below
+ *   ("get_context first", create_component, place_component…) would contradict it; only facts true everywhere stay.
+ * @returns the instruction text
+ */
+export function serverInstructions(forceDryRun: boolean | undefined, forge = false): string {
+    const dry = forceDryRun ? 'This server runs with FORGE_DRY_RUN: every write is a dry run, nothing is saved.' : '';
+    if (forge)
+        return [
+            'rpf tools for React Portal on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
+            "The work happens in a local workspace: the session's system prompt sets the workflow. Instance writes (create_*, update_*, apply_spec, place_component) only exist when the user allows remote writes, and every write accepts dryRun: true. Nothing is ever published or deleted.",
+            dry,
+        ]
+            .filter(Boolean)
+            .join(' ');
+    return [
+        'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
+        'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
+        'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
+        'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
+        'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_act to click / type / press, dev_inspect for the accessibility tree, console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
+        'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
+        'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
+        "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",
+        dry,
+    ]
+        .filter(Boolean)
+        .join(' ');
+}
+
 export async function startServer(config: Config, opts: { name?: string } = {}): Promise<void> {
     const problem = configProblem(config);
     const client = new ForgeClient(config);
@@ -59,6 +95,8 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
         if (blocked) log(blocked);
     }
 
+    // Started by the Forge app for a Claude subscription chat (claude/turn.ts sets it).
+    const forgeHost = process.env.RPFORGE_MCP_HOST === 'forge';
     const ajv = new Ajv({ allErrors: true, strict: false });
     const validators = new Map(TOOLS.map((t) => [t.name, ajv.compile(t.inputSchema)]));
 
@@ -66,21 +104,7 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
         { name: 'forge', version: VERSION },
         {
             capabilities: { tools: {}, prompts: {}, resources: {} },
-            instructions: [
-                'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
-                'Workflow: get_context first; list_components to reuse; search_docs / lookup_api / read_doc before writing code;',
-                'create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
-                'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
-                'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_act to click / type / press, dev_inspect for the accessibility tree, console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
-                'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
-                'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
-                "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",
-                config.forceDryRun
-                    ? 'This server runs with FORGE_DRY_RUN: every write is a dry run, nothing is saved.'
-                    : '',
-            ]
-                .filter(Boolean)
-                .join(' '),
+            instructions: serverInstructions(config.forceDryRun, forgeHost),
         }
     );
 
@@ -95,6 +119,9 @@ export async function startServer(config: Config, opts: { name?: string } = {}):
                 idempotentHint: !t.write,
                 openWorldHint: false,
             },
+            // Claude Code defers MCP tools behind its tool search; in Forge sessions the tools every turn uses load
+            // up front, which saves a ToolSearch round trip per chat.
+            ...(forgeHost && ALWAYS_LOAD_IN_FORGE.includes(t.name) ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
         })),
     }));
 

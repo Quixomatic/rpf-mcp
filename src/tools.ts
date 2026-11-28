@@ -249,6 +249,99 @@ async function legacySwitch(c: ForgeClient, app: string, dryRun: boolean) {
     };
 }
 
+/**
+ * A read_doc heading as the instance matches it: the doc's headings list prints them with their markdown #s
+ * ("## Layout options"), and the instance compares the text after them, so a copied heading would 404.
+ * @param heading the heading the model passed (may be undefined)
+ * @returns the heading text without leading #s, or undefined
+ */
+export function docHeading(heading: unknown): string | undefined {
+    if (typeof heading !== 'string') return undefined;
+    const text = heading.replace(/^\s*#+\s*/, '').trim();
+    return text || undefined;
+}
+
+/** One search_docs row as the instance returns it. */
+interface DocHit {
+    path?: string;
+    collection?: string;
+    title?: string;
+    snippet?: string;
+    score?: number;
+}
+
+/**
+ * The option names in a query spelled out as words ("layoutOptions" → "layout options"), or '' when it has none.
+ * The instance scores whole lowercase terms against titles and headings, so "layoutoptions" never meets the
+ * "Layouts" page or its "Layout options" heading; a second search with the words does.
+ * @param query the search text
+ */
+export function optionWords(query: string): string {
+    const words: string[] = [];
+    for (const w of String(query || '').split(/[^A-Za-z0-9_]+/)) {
+        const parts = w.split(/(?<=[a-z0-9])(?=[A-Z])/);
+        if (parts.length > 1) for (const p of parts) if (p.length > 2) words.push(p.toLowerCase());
+    }
+    return [...new Set(words)].join(' ');
+}
+
+/** How many of a search's rows go to the option-words search's best hits. */
+const OPTION_SLOTS = 3;
+
+/**
+ * Merges and re-ranks the instance's docs search hits for an agent. Template docs (the starter docs template's
+ * pages) drop out unless a collection was asked for or nothing else matched. The main search keeps the instance's
+ * order (title > headings > path > body); when the query names an option, the option-words search's best hits
+ * (guide pages before reference pages at the same score) take the last few rows, so the page that owns the option
+ * shows up even when generic title hits fill the main list.
+ * @param main the instance's hits for the query (up to 20)
+ * @param extra the instance's hits for optionWords(query) ([] when it has none)
+ * @param collection the collection the caller asked for ('' or undefined: all)
+ * @param limit how many to return
+ * @returns the hits, main ones first
+ */
+export function rankDocHits(main: DocHit[], extra: DocHit[], collection: string | undefined, limit: number): DocHit[] {
+    const max = Math.max(1, Math.min(20, limit));
+    const pick = (rows: DocHit[]) => {
+        if (collection) return rows;
+        const kept = rows.filter((r) => r.collection !== 'template-docs');
+        return kept.length ? kept : rows;
+    };
+    const first = pick(main);
+    const second = pick(extra)
+        .map((r, i) => ({ r, i }))
+        .sort(
+            (a, b) =>
+                (Number(b.r.score) || 0) - (Number(a.r.score) || 0) ||
+                Number(b.r.collection === 'react-portal') - Number(a.r.collection === 'react-portal') ||
+                a.i - b.i
+        )
+        .map((x) => x.r);
+    const seen = new Set<string>();
+    const key = (r: DocHit) => `${r.collection}:${r.path}`;
+    // Rows the main list shows anyway don't take an option slot.
+    const shown = new Set(first.slice(0, Math.max(0, max - OPTION_SLOTS)).map(key));
+    const fromExtra: DocHit[] = [];
+    for (const r of second) {
+        if (fromExtra.length >= Math.min(OPTION_SLOTS, max)) break;
+        if (shown.has(key(r))) continue;
+        fromExtra.push(r);
+    }
+    const out: DocHit[] = [];
+    for (const r of first) {
+        if (out.length >= max - fromExtra.length) break;
+        if (seen.has(key(r))) continue;
+        out.push(r);
+        seen.add(key(r));
+    }
+    for (const r of fromExtra) {
+        if (seen.has(key(r))) continue;
+        out.push(r);
+        seen.add(key(r));
+    }
+    return out;
+}
+
 export const TOOLS: Tool[] = [
     /* ---------- Read ---------- */
     {
@@ -394,11 +487,22 @@ export const TOOLS: Tool[] = [
             ['query']
         ),
         write: false,
-        run: (c, a) => c.get('/docs/search', { q: a.query, collection: a.collection, limit: a.limit }),
+        run: async (c, a) => {
+            // The instance's order lets template docs and generic title hits crowd out the page that owns an option
+            // (rankDocHits): ask for its widest page, plus a second search for the option names spelled as words.
+            const words = optionWords(a.query);
+            const [main, extra] = await Promise.all([
+                c.get('/docs/search', { q: a.query, collection: a.collection, limit: 20 }),
+                words ? c.get('/docs/search', { q: words, collection: a.collection, limit: 20 }) : Promise.resolve([]),
+            ]);
+            const list = (v: unknown) => (Array.isArray(v) ? (v as DocHit[]) : []);
+            return rankDocHits(list(main), list(extra), a.collection, a.limit || 8);
+        },
     },
     {
         name: 'read_doc',
-        description: 'Read one doc page by path (from search_docs), optionally only the section under one heading.',
+        description:
+            'Read one doc page by path (from search_docs), optionally only the section under one heading (as listed in headings, with or without the leading #s).',
         inputSchema: obj(
             {
                 path: { type: 'string', maxLength: 300 },
@@ -408,7 +512,7 @@ export const TOOLS: Tool[] = [
             ['path']
         ),
         write: false,
-        run: (c, a) => c.get('/doc', { path: a.path, collection: a.collection, heading: a.heading }),
+        run: (c, a) => c.get('/doc', { path: a.path, collection: a.collection, heading: docHeading(a.heading) }),
     },
     {
         name: 'lookup_api',
@@ -1431,6 +1535,45 @@ const withImage = (data: Record<string, unknown>, png: string) => ({
     image: { mimeType: 'image/png', data: png },
 });
 
+/**
+ * A dev page report as dev_open / dev_act return it by default: the server-call log as counts plus the failed
+ * calls, the record watch as its connection and a channel count plus channels that aren't subscribed. The full
+ * lists (dozens of base64 channel names, every successful call) were most of a dev_open result and rarely read;
+ * `verbose: true` or dev_inspect returns them.
+ * @param report the page report (url, title, idle, problems, console, serverLog, amb…)
+ * @returns a copy with serverLog and amb summarized
+ */
+export function compactReport(report: any): any {
+    if (!report || typeof report !== 'object') return report;
+    const out: any = { ...report };
+    if (out.amb && typeof out.amb === 'object' && Array.isArray(out.amb.channels)) {
+        const channels: any[] = out.amb.channels;
+        const odd = channels.filter((c) => c?.status !== 'subscribed');
+        out.amb = {
+            connection: out.amb.state?.connection,
+            channels: channels.length,
+            ...(odd.length ? { notSubscribed: odd.map((c) => ({ channel: c.channel, status: c.status })) } : {}),
+        };
+    }
+    if (Array.isArray(out.serverLog)) {
+        const failed = out.serverLog.filter((e: any) => !(Number(e?.status) >= 200 && Number(e?.status) < 400));
+        const kinds: Record<string, number> = {};
+        for (const e of out.serverLog) kinds[e?.kind || 'call'] = (kinds[e?.kind || 'call'] || 0) + 1;
+        out.serverLog = {
+            calls: out.serverLog.length,
+            ok: out.serverLog.length - failed.length,
+            kinds,
+            ...(failed.length ? { failed } : {}),
+        };
+    }
+    return out;
+}
+
+const VERBOSE: Schema = {
+    type: 'boolean',
+    description: 'Return the full server-call log and record watch channels (default: counts and failures)',
+};
+
 /** Throws when a dev_act action lacks an argument. */
 function need(ok: unknown, action: string, what: string): void {
     if (!ok) throw new Error(`${action} needs ${what}`);
@@ -1532,7 +1675,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_open',
     description:
-        "Open a route of the workspace's rpf dev page in the controlled browser (read-only) and wait until it's idle (no server call or data request in flight). Returns the URL, title, problems, console errors, the server-call log and record watch state. screenshot: true adds a PNG.",
+        "Open a route of the workspace's rpf dev page in the controlled browser (read-only) and wait until it's idle (no server call or data request in flight). Returns the URL, title, problems, console errors, and server calls and record watch as counts plus failures (verbose: the full lists). screenshot: true adds a PNG: look at it, since text in the DOM can still be hidden.",
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -1549,18 +1692,20 @@ TOOLS.push({
                 description: 'Force the mode on the portal (never stored)',
             },
             screenshot: { type: 'boolean' },
+            verbose: VERBOSE,
         },
         ['workspace']
     ),
     write: false,
     run: async (_c, args) => {
         const { page } = await devPage(args);
-        const report = await page.open({
+        const opened = await page.open({
             route: args.route || '',
             width: args.width,
             height: args.height,
             theme: args.theme,
         });
+        const report = args.verbose ? opened : compactReport(opened);
         return args.screenshot ? withImage(report as any, await page.screenshot()) : report;
     },
 });
@@ -1578,6 +1723,7 @@ TOOLS.push({
             key: { type: 'string', maxLength: 40, description: 'press: the key or combination' },
             dy: { type: 'integer', description: 'scroll: pixels down (negative = up)' },
             screenshot: { type: 'boolean' },
+            verbose: VERBOSE,
         },
         ['workspace', 'action']
     ),
@@ -1606,7 +1752,8 @@ TOOLS.push({
             await page.select(args.selector, args.text);
         }
         await page.waitIdle(10000);
-        const report = await page.report();
+        const full = await page.report();
+        const report = args.verbose ? full : compactReport(full);
         return args.screenshot ? withImage(report as any, await page.screenshot()) : report;
     },
 });
@@ -1630,14 +1777,21 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_inspect',
     description:
-        'Read the open dev page: the accessibility tree (roles, names, values, states; for finding what to click), the problems overlay, console messages and errors, the network log (method, URL, status, time), the server-call log, record watch channels, and whether it is idle. Read-only.',
+        'Read the open dev page: the accessibility tree (roles, names, values, states; for finding what to click), the problems overlay, console messages and errors, the network log (method, URL, status, time), the server-call log, record watch channels, and whether it is idle. find: "text=<text>" or a CSS selector, across the portal shadow roots: each match with visible (true / false), its rect and, when hidden, hiddenBy (the element and the reason: display: none, visibility, opacity 0, zero size, clipped, outside the viewport). Text in the DOM is not proof it is visible: use find (or a screenshot) to confirm. Read-only.',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
             include: {
                 type: 'array',
                 items: { type: 'string', enum: ['accessibility', 'problems', 'console', 'network', 'server', 'amb'] },
-                description: 'What to return (default: all)',
+                description: 'What to return (default: all; with find, nothing else unless listed)',
+            },
+            find: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 500,
+                description:
+                    '"text=<text>" (hidden elements included) or a CSS selector: matches with their visibility',
             },
         },
         ['workspace']
@@ -1646,9 +1800,10 @@ TOOLS.push({
     run: async (_c, args) => {
         const { page } = await devPage(args);
         const all = ['accessibility', 'problems', 'console', 'network', 'server', 'amb'];
-        const want = new Set<string>(args.include && args.include.length ? args.include : all);
+        const want = new Set<string>(args.include && args.include.length ? args.include : args.find ? [] : all);
         const r = await page.report();
         const out: Record<string, unknown> = { url: r.url, title: r.title, idle: r.idle, readOnly: r.readOnly };
+        if (args.find) out.found = await page.locate(String(args.find), 10);
         if (want.has('accessibility')) out.accessibility = await page.accessibility();
         if (want.has('problems')) out.problems = r.problems;
         if (want.has('console')) out.console = { page: r.console, cdp: page.consoleMessages().slice(-100) };
@@ -1662,7 +1817,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_eval',
     description:
-        'Evaluate a JavaScript expression in the open dev page (promises awaited) and return its JSON value, e.g. "window.__RPF_AGENT__.serverLog()" or "document.title". The page is read-only: instance writes from it are refused by rpf.',
+        'Evaluate a JavaScript expression in the open dev page (promises awaited) and return its JSON value, e.g. "window.__RPF_AGENT__.serverLog()" or "document.title". The portal renders inside open shadow roots, so document.querySelector does not reach its elements (walk element.shadowRoot, or use dev_inspect find, which also says whether a match is visible). The page is read-only: instance writes from it are refused by rpf.',
     inputSchema: obj({ workspace: WORKSPACE, expression: { type: 'string', minLength: 1, maxLength: 20000 } }, [
         'workspace',
         'expression',
