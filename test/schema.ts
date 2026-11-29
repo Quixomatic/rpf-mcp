@@ -186,6 +186,87 @@ ok(
 );
 ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverInstructions(true, true)));
 
+// B3 discovery tools: listed, read-only, instance tools (not offline), schemas accept and refuse the right shapes.
+{
+    const DISCOVERY = [
+        'data_find_tables',
+        'describe_table',
+        'data_relations',
+        'data_query',
+        'data_sample',
+        'data_stats',
+        'data_graphql',
+        'data_table_api',
+        'find_pattern',
+        'show_example',
+        'search_catalog',
+        'where_used',
+        'lookup_api',
+    ];
+    const tool = (n: string) => TOOLS.find((t) => t.name === n);
+    ok(
+        'discovery tools: all listed',
+        DISCOVERY.every((n) => tool(n)),
+        DISCOVERY.filter((n) => !tool(n))
+    );
+    ok(
+        'discovery tools: read effect class (no write, no local write, need the instance)',
+        DISCOVERY.every((n) => tool(n) && !tool(n)!.write && !tool(n)!.localWrite && !tool(n)!.offline)
+    );
+    const v = (n: string) => compiled.get(n)!;
+    const accepts = (n: string, label: string, args: unknown) =>
+        ok(`${n} accepts ${label}`, v(n)(args), (v(n) as any).errors);
+    const refuses = (n: string, label: string, args: unknown) => ok(`${n} refuses ${label}`, !v(n)(args));
+    accepts('data_query', 'a full query', {
+        table: 'incident',
+        query: 'active=true',
+        fields: ['number', 'caller_id.name'],
+        orderBy: '-sys_updated_on',
+        limit: 20,
+        displayValue: 'all',
+    });
+    accepts('data_query', 'displayValue true', { table: 'incident', displayValue: true });
+    refuses('data_query', 'more than 20 rows', { table: 'incident', limit: 21 });
+    refuses('data_query', 'a bad table name', { table: 'Incident; drop' });
+    refuses('data_query', 'displayValue "display"', { table: 'incident', displayValue: 'display' });
+    refuses('data_query', 'an unknown field (script)', { table: 'incident', script: 'gs.info(1)' });
+    refuses('data_sample', 'more than 5 rows', { table: 'incident', limit: 6 });
+    accepts('data_find_tables', 'query + extends', { query: 'hr case', extends: 'task', limit: 25 });
+    refuses('data_find_tables', 'no query', { scope: 'x' });
+    refuses('data_find_tables', 'limit 26', { query: 'x', limit: 26 });
+    accepts('describe_table', 'include', { table: 'incident', include: ['choices', 'hierarchy'] });
+    refuses('describe_table', 'an unknown include', { table: 'incident', include: ['rows'] });
+    accepts('data_stats', 'groupBy', { table: 'incident', query: 'active=true', groupBy: 'state' });
+    refuses('data_stats', 'a bad groupBy', { table: 'incident', groupBy: 'state^ORpriority=1' });
+    accepts('data_graphql', 'a query with variables', { query: '{ a }', variables: { x: 1 } });
+    refuses('data_graphql', 'no query', { variables: {} });
+    accepts('find_pattern', 'intent + area + workspace', { intent: 'my hr cases', area: 'lists', workspace: 'hr' });
+    refuses('find_pattern', 'no intent', { area: 'lists' });
+    refuses('find_pattern', 'limit 9', { intent: 'x y', limit: 9 });
+    accepts('show_example', 'a pattern', { pattern: 'list-page' });
+    accepts('show_example', 'a page', { page: 'sp:home' });
+    accepts('search_catalog', 'kind host-kit + refresh', { query: 'modal', kind: 'host-kit', refresh: true });
+    refuses('search_catalog', 'an unknown kind', { query: 'modal', kind: 'theme' });
+    accepts('where_used', 'component + portal', { component: 'app/list-view', portal: 'sp', limit: 50 });
+    refuses('where_used', 'no component', { portal: 'sp' });
+    ok(
+        'data_query says it validates terms; data_table_api says it does not',
+        /invalidTerms/.test(tool('data_query')!.description) &&
+            /No term validation/.test(tool('data_table_api')!.description)
+    );
+    ok(
+        'data_graphql says mutations are refused',
+        /Mutations and subscriptions are refused/.test(tool('data_graphql')!.description)
+    );
+    ok('find_pattern loads up front in Forge sessions', ALWAYS_LOAD_IN_FORGE.includes('find_pattern'));
+    ok(
+        'instructions: the default names find_pattern, show_example, search_catalog and the data tools',
+        ['find_pattern', 'show_example', 'search_catalog', 'data_query'].every((n) =>
+            serverInstructions(false).includes(n)
+        )
+    );
+}
+
 const guides = listGuides();
 ok(
     'the guides are there for the MCP resources (2 skills, SKILL.md each)',

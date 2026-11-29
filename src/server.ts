@@ -30,10 +30,18 @@ export const VERSION = '0.3.0';
 
 /**
  * rpf tools Claude Code loads without a ToolSearch in Forge sessions (the ones nearly every turn calls). New
- * components start from scaffold_component and component workspaces preview with dev_stage, so both load up front.
- * orientation doesn't: Forge already puts it in the system prompt.
+ * components start from scaffold_component, component workspaces preview with dev_stage and every page or component
+ * starts with find_pattern (the reuse rule), so those load up front. orientation doesn't: Forge already puts it in
+ * the system prompt.
  */
-export const ALWAYS_LOAD_IN_FORGE = ['dev_open', 'dev_stage', 'read_doc', 'scaffold_component', 'workspace_check'];
+export const ALWAYS_LOAD_IN_FORGE = [
+    'dev_open',
+    'dev_stage',
+    'find_pattern',
+    'read_doc',
+    'scaffold_component',
+    'workspace_check',
+];
 
 /**
  * The MCP server's instructions (the client puts them in its system prompt once).
@@ -55,7 +63,8 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
             .join(' ');
     return [
         'Forge builds React Portal portals and components on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
-        'Workflow: orientation first (the hard rules, the workspace, the instance, the component anatomy, the examples, a catalog summary and a reading list; read what its reading list names for the task); get_context for identity and scope; list_components to reuse; search_docs / lookup_api / read_doc before writing code.',
+        'Workflow: orientation first (the hard rules, the workspace, the instance, the component anatomy, the examples, a catalog summary and a reading list; read what its reading list names for the task); get_context for identity and scope; before you create a page or a component, find_pattern with what you build and show_example to open its example live, then search_catalog for pieces to reuse (where_used shows real placements); search_docs / lookup_api / read_doc before writing code.',
+        'Data, as the user and read-only: data_find_tables, describe_table, data_relations, data_query (it flags query terms on fields that do not exist, which the platform drops silently: check every filter with it), data_sample, data_stats, data_graphql (queries only), data_table_api.',
         'In a local workspace: scaffold_component for a new component (every file its kind needs, or from an example), dev_stage to preview components of a component workspace, workspace_check before any push.',
         'Remote authoring: create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
         'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',

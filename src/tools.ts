@@ -20,6 +20,20 @@ import { findWorkspace } from '@quixomatic/forge-core/profiles/profiles.ts';
 import { ORIENT_TOPICS, orient, renderOrientation } from '@quixomatic/forge-core/orient.ts';
 import { findExample, listExamples, readExampleFile } from '@quixomatic/forge-core/examples.ts';
 import {
+    dataGraphql,
+    dataQuery,
+    dataRelations,
+    dataStats,
+    dataTableApi,
+    describeTable,
+    findTables,
+    lookupApi,
+    showExample,
+    whereUsed,
+} from '@quixomatic/forge-core/discover/data.ts';
+import { findPatterns } from '@quixomatic/forge-core/discover/patterns.ts';
+import { searchCatalogLive } from '@quixomatic/forge-core/discover/catalog.ts';
+import {
     KINDS,
     resolveNewComponentId,
     scaffoldComponent,
@@ -60,6 +74,7 @@ export interface Tool {
 }
 
 const Ref = (description: string): Schema => ({ type: 'string', minLength: 1, maxLength: 300, description });
+const TABLE: Schema = { type: 'string', pattern: '^[a-z0-9_]{2,80}$', description: 'Table name, e.g. incident' };
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({
     type: 'object',
     properties,
@@ -540,10 +555,10 @@ export const TOOLS: Tool[] = [
     {
         name: 'lookup_api',
         description:
-            'Exact API reference (signature, params, return type, notes) from the API manifest: a hook or function ("useTableQuery", "@portal/runtime#useServer"), a host-kit module ("components:card", which lists its exports) or export ("components:card#CardTitle"), or a record component ("components:app/record-list"). Use before importing anything.',
+            'Exact API reference (signature, params, return type, notes) from the API manifest: a hook or function ("useTableQuery", "@portal/runtime#useServer"), a host-kit module ("components:card", which lists its exports) or export ("components:card#CardTitle"), or a record component ("components:app/record-list"). Components without a manifest entry (other apps\' components, e.g. "x_acme_hr/greeting") come back from their record: exports and option keys (source: describe_component). Use before importing anything.',
         inputSchema: obj({ symbol: { type: 'string', minLength: 1, maxLength: 120 } }, ['symbol']),
         write: false,
-        run: (c, a) => c.get('/lookup', { symbol: a.symbol }),
+        run: (c, a) => lookupApi(c, String(a.symbol)),
     },
     {
         name: 'search_icons',
@@ -558,10 +573,21 @@ export const TOOLS: Tool[] = [
     {
         name: 'describe_table',
         description:
-            'Field names, labels, types, references and choice values of a ServiceNow table YOU can read (checked with your ACLs). Never returns record data.',
-        inputSchema: obj({ table: { type: 'string', pattern: '^[a-z0-9_]{2,80}$' } }, ['table']),
+            'Field names, labels, types, references and choice values of a ServiceNow table YOU can read (checked with your ACLs). On React Portal 1.74+ also: the extends chain, the display field, choice labels next to values, reference qualifier kinds (refQual), sensitive flags and canWrite / canCreate hints. include keeps only the extras named (choices, hierarchy, display). Never returns record data.',
+        inputSchema: obj(
+            {
+                table: TABLE,
+                include: {
+                    type: 'array',
+                    maxItems: 3,
+                    items: { type: 'string', enum: ['choices', 'hierarchy', 'display'] },
+                    description: 'Extras to keep (default: everything the instance returns)',
+                },
+            },
+            ['table']
+        ),
         write: false,
-        run: (c, a) => c.get('/table', { name: a.table }),
+        run: (c, a) => describeTable(c, { table: String(a.table), include: a.include }),
     },
     {
         name: 'list_cell_renderers',
@@ -1643,6 +1669,242 @@ TOOLS.push({
         });
         return { ...r, ...(id.warning ? { warning: id.warning } : {}) };
     },
+});
+
+/* ---------------- Discovery: data, patterns, catalog (.plans/forge-portal-builder.md B3) ---------------- */
+
+/*
+ * Read-only lookups as the signed-in user (§3.5, §4.2, §5.2). The data tools answer through the Forge API's
+ * discovery routes (GlideRecordSecure, every query term validated) on React Portal 1.74+ and fall back to the
+ * platform REST APIs on older instances (marked); data_stats, data_graphql and data_table_api always use the platform
+ * APIs. Caps everywhere, sensitive fields never returned, record values only while the instance's sample policy
+ * (x_312987_portal.forge.record_samples) allows them. The logic lives in forge-core/discover, shared with the CLI.
+ */
+
+const ENCODED_QUERY: Schema = {
+    type: 'string',
+    maxLength: 4000,
+    description:
+        'Encoded query, e.g. "active=true^priority<=2^ORDERBYDESCsys_updated_on" (javascript: values are refused)',
+};
+const FIELDS: Schema = {
+    type: 'array',
+    maxItems: 30,
+    items: { type: 'string', pattern: '^[a-z0-9_.]{1,120}$' },
+    description: 'Field paths (dot-walks allowed). Default: sys_id, the display field and common ones the table has',
+};
+const DISPLAY_VALUE: Schema = {
+    description:
+        'false: raw values (default for data_query), true: display values (default for data_sample), "all": both',
+    anyOf: [{ type: 'boolean' }, { type: 'string', enum: ['all'] }],
+};
+
+TOOLS.push({
+    name: 'data_find_tables',
+    description:
+        'Find ServiceNow tables by words in their name or label that YOU can read (e.g. "hr case" → sn_hr_core_case): name, label, extends chain, scope. scope / extends narrow the search (extends: "task" for task tables). At most 25. On instances before React Portal 1.74 it falls back to reading sys_db_object (admins only), marked source: table-api.',
+    inputSchema: obj(
+        {
+            query: { type: 'string', minLength: 1, maxLength: 100 },
+            scope: { type: 'string', maxLength: 100, description: 'Only tables of this application scope' },
+            extends: { ...TABLE, description: 'Only tables that extend this one (and the table itself)' },
+            limit: { type: 'integer', minimum: 1, maximum: 25 },
+        },
+        ['query']
+    ),
+    write: false,
+    run: (c, a) => findTables(c, { query: String(a.query), scope: a.scope, extends: a.extends, limit: a.limit }),
+});
+
+TOOLS.push({
+    name: 'data_relations',
+    description:
+        'How other tables point at a table: inbound reference fields on tables you can read (via: the parent table the field references, e.g. task), many-to-many tables and the related lists of its default form view. Useful for record pages (which related lists to show) and for joins in server.js. Needs React Portal 1.74+.',
+    inputSchema: obj({ table: TABLE, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['table']),
+    write: false,
+    run: (c, a) => dataRelations(c, { table: String(a.table), limit: a.limit }),
+});
+
+TOOLS.push({
+    name: 'data_query',
+    description:
+        'Run an encoded query on a table as YOU, read-only: { count (up to 1,000), rows (at most 20, record values only while the instance allows samples), invalidTerms, appliedQuery, hiddenFields, sensitiveFields }. Every term is checked: the platform silently drops a condition on a field that does not exist, so a list filter that "works" may return everything; invalidTerms names them and appliedQuery is what really ran. Check every fixedQuery / query option and server.js query with it before using it. Passwords and encrypted fields are never returned; journals come back as entry counts. On instances before React Portal 1.74: the Table API, validated: false (no term validation).',
+    inputSchema: obj(
+        {
+            table: TABLE,
+            query: ENCODED_QUERY,
+            fields: FIELDS,
+            orderBy: { type: 'string', pattern: '^-?[a-z0-9_.]{1,120}$', description: 'field or -field (descending)' },
+            limit: { type: 'integer', minimum: 1, maximum: 20 },
+            displayValue: DISPLAY_VALUE,
+        },
+        ['table']
+    ),
+    write: false,
+    run: (c, a) => dataQuery(c, a),
+});
+
+TOOLS.push({
+    name: 'data_sample',
+    description:
+        'A few records of a table (at most 5, display values by default), as YOU see them: data_query in sample mode, so the same checks, caps and sample policy apply. For a feel of real values (state labels, reference names) before choosing columns or writing a renderer.',
+    inputSchema: obj(
+        {
+            table: TABLE,
+            query: ENCODED_QUERY,
+            fields: FIELDS,
+            limit: { type: 'integer', minimum: 1, maximum: 5 },
+            displayValue: DISPLAY_VALUE,
+        },
+        ['table']
+    ),
+    write: false,
+    run: (c, a) => dataQuery(c, a, true),
+});
+
+TOOLS.push({
+    name: 'data_stats',
+    description:
+        'Counts from the platform Aggregate API as YOU: the total for an encoded query, or the count per value of groupBy (largest first, at most 50 groups; label is the display value). Cheap: prefer it over rows when you only need numbers (dashboards, badge counts). While record samples are off, group values are withheld.',
+    inputSchema: obj(
+        {
+            table: TABLE,
+            query: ENCODED_QUERY,
+            groupBy: {
+                type: 'string',
+                pattern: '^[a-z0-9_.]{1,120}$',
+                description: 'A field to group by (e.g. state)',
+            },
+        },
+        ['table']
+    ),
+    write: false,
+    run: (c, a) => dataStats(c, { table: String(a.table), query: a.query, groupBy: a.groupBy }),
+});
+
+TOOLS.push({
+    name: 'data_graphql',
+    description:
+        "Run a GraphQL QUERY against the platform's GraphQL API (/api/now/graphql) as YOU, e.g. to test the one-request composition a component will use (utilities:app/graphql). Mutations and subscriptions are refused before anything is sent. The result is trimmed (24 KB); while record samples are off only its shape comes back.",
+    inputSchema: obj(
+        {
+            query: { type: 'string', minLength: 1, maxLength: 20000 },
+            variables: { type: 'object', description: 'The query variables' },
+        },
+        ['query']
+    ),
+    write: false,
+    run: (c, a) => dataGraphql(c, { query: String(a.query), variables: a.variables }),
+});
+
+TOOLS.push({
+    name: 'data_table_api',
+    description:
+        "Read rows exactly as a component's useTableQuery would get them from the platform Table API (raw values by default), as YOU: at most 20 rows, strings cut at 200 characters, password / encrypted / journal fields left out, the sample policy applied. No term validation (data_query validates).",
+    inputSchema: obj(
+        {
+            table: TABLE,
+            query: ENCODED_QUERY,
+            fields: FIELDS,
+            limit: { type: 'integer', minimum: 1, maximum: 20 },
+            displayValue: DISPLAY_VALUE,
+        },
+        ['table']
+    ),
+    write: false,
+    run: (c, a) => dataTableApi(c, a),
+});
+
+TOOLS.push({
+    name: 'find_pattern',
+    description:
+        'Before you create a component or a page: how the portals already build it. Searches the instance\'s patterns collection (and the workspace\'s patterns/) for what you are building (intent, e.g. "my hr cases", "catalog item page", "header with search") and returns the best patterns: id, title, why it matched, the primitives to reuse, the data source, real example pages (portal + page) and the first pitfalls. Then show_example { pattern } opens the example live; read_doc pat/<id> has the whole pattern. area narrows it (lists, records, shell, layout, home, catalog, knowledge, work, insight, people, docs, data).',
+    inputSchema: obj(
+        {
+            intent: { type: 'string', minLength: 2, maxLength: 200, description: 'What you are building, in words' },
+            area: { type: 'string', maxLength: 40 },
+            limit: { type: 'integer', minimum: 1, maximum: 8 },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['intent']
+    ),
+    write: false,
+    run: (c, a) =>
+        findPatterns(c, {
+            intent: String(a.intent),
+            area: a.area,
+            limit: a.limit,
+            dir: knowledgeWorkspace(a.workspace),
+        }),
+});
+
+TOOLS.push({
+    name: 'show_example',
+    description:
+        "Open a pattern's example page live (or any page: page \"portal:route\"): its layout and layout options, regions, every placement in order with its component and FULL options, the portal-wide chrome, and each component's one-line summary, option keys and how code uses it. Copy the placements and options instead of inventing them; read_component_source <id> shows a component's code.",
+    inputSchema: obj({
+        pattern: { type: 'string', maxLength: 80, description: 'A pattern id (from find_pattern): its first example' },
+        portal: { type: 'string', maxLength: 60, description: 'A portal slug (with page)' },
+        page: {
+            type: 'string',
+            maxLength: 200,
+            description: 'A page as "portal:route" or a route (with portal); with pattern, picks that example',
+        },
+        workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+    }),
+    write: false,
+    run: (c, a) =>
+        showExample(c, { pattern: a.pattern, portal: a.portal, page: a.page, dir: knowledgeWorkspace(a.workspace) }),
+});
+
+TOOLS.push({
+    name: 'search_catalog',
+    description:
+        'Search everything you can reuse, by meaning: the host kit (components:button, components:dialog …) and every component record (widgets, primitives, blocks, layouts, utilities), ranked over names, exports, props, option keys, areas and summaries with synonyms ("modal" finds components:dialog, "grid of records" finds app/data-table, "kanban" finds boards). Each hit says how code uses it (import specifier or placed), its exports and option keys, and how often it is placed. Cached per instance version; refresh: true refetches. kind: host-kit or a component kind; area: e.g. lists, forms, dialogs.',
+    inputSchema: obj(
+        {
+            query: { type: 'string', minLength: 1, maxLength: 200 },
+            kind: { type: 'string', enum: ['host-kit', 'widget', 'primitive', 'block', 'layout', 'utility'] },
+            area: { type: 'string', maxLength: 60 },
+            limit: { type: 'integer', minimum: 1, maximum: 30 },
+            refresh: { type: 'boolean', description: 'Refetch the catalog instead of using the cache' },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['query']
+    ),
+    write: false,
+    run: (c, a) =>
+        searchCatalogLive(c, {
+            query: String(a.query),
+            kind: a.kind,
+            area: a.area,
+            limit: a.limit,
+            refresh: !!a.refresh,
+            dir: knowledgeWorkspace(a.workspace),
+        }),
+});
+
+TOOLS.push({
+    name: 'where_used',
+    description:
+        "Where a component is placed, as real examples of its options: portal, page (or panel / variant / portal-wide), region, order and the placement's options. On instances before React Portal 1.74: the workspace's portal.mjs is searched instead (source: workspace).",
+    inputSchema: obj(
+        {
+            component: COMPONENT,
+            portal: { type: 'string', maxLength: 60, description: 'Only this portal (slug)' },
+            limit: { type: 'integer', minimum: 1, maximum: 50 },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['component']
+    ),
+    write: false,
+    run: (c, a) =>
+        whereUsed(c, {
+            component: String(a.component),
+            portal: a.portal,
+            limit: a.limit,
+            dir: knowledgeWorkspace(a.workspace),
+        }),
 });
 
 /* ---------------- rpf dev: agent browser control (D7) ---------------- */
