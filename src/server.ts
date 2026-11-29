@@ -28,6 +28,7 @@ import { designThemePrompt } from './themes.ts';
  * (settings from a profile): both hand over a finished Config.
  */
 
+/** forge-mcp's own version (its standalone entry); `rpf mcp` reports rpf's version instead (startServer's rpfVersion). */
 export const VERSION = '0.3.0';
 
 /**
@@ -125,7 +126,8 @@ export async function startServer(config: Config, opts: { name?: string; rpfVers
     const validators = new Map(TOOLS.map((t) => [t.name, ajv.compile(t.inputSchema)]));
 
     const server = new Server(
-        { name: 'forge', version: VERSION },
+        // serverInfo: rpf's version when `rpf mcp` started it (read from rpf's package.json, bundled at build time).
+        { name: 'forge', version: toolHost.rpfVersion },
         {
             capabilities: { tools: {}, prompts: {}, resources: {} },
             instructions: serverInstructions(config.forceDryRun, forgeHost),
