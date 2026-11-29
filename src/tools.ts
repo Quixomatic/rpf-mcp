@@ -32,6 +32,8 @@ import {
     whereUsed,
 } from '@quixomatic/forge-core/discover/data.ts';
 import { findPatterns } from '@quixomatic/forge-core/discover/patterns.ts';
+import { checkPlanFile } from '@quixomatic/forge-core/plans-check.ts';
+import { PLAN_FORMAT } from '@quixomatic/forge-core/plans.ts';
 import { searchCatalogLive } from '@quixomatic/forge-core/discover/catalog.ts';
 import {
     KINDS,
@@ -1905,6 +1907,29 @@ TOOLS.push({
             limit: a.limit,
             dir: knowledgeWorkspace(a.workspace),
         }),
+});
+
+TOOLS.push({
+    name: 'plan_check_file',
+    description: `Check a plan file (.plans/<slug>.md) the way Forge does before the user approves it: every Pages row names a pattern id find_pattern knows or \`new: <reason of 8+ words>\`, every new component has a kind, a reason and what it starts from, every encoded query is run through data_query (read-only, as you) and has no invalid terms, every parity item names a reference in references/index.json and a width, phase and item ids are unique. Returns the problems (errors block approval) by line. Without the instance, pattern ids and queries become warnings. CLI: rpf plan check <file>. ${PLAN_FORMAT}`,
+    inputSchema: obj(
+        {
+            path: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 300,
+                description: 'The plan file, e.g. .plans/hr-portal.md',
+            },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['path']
+    ),
+    write: false,
+    offline: true,
+    run: async (client, a) => {
+        const dir = knowledgeWorkspace(a.workspace) || process.cwd();
+        return checkPlanFile(String(a.path), { dir, client: toolHost.instanceConfigured ? client : null });
+    },
 });
 
 /* ---------------- rpf dev: agent browser control (D7) ---------------- */

@@ -267,6 +267,17 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
     );
 }
 
+// B4 plans: plan_check_file is a read that works without the instance (pattern ids and queries become warnings).
+{
+    const t = TOOLS.find((x) => x.name === 'plan_check_file');
+    ok('plan_check_file: listed, read-only, offline-capable', !!t && !t.write && !t.localWrite && !!t.offline);
+    const v = compiled.get('plan_check_file')!;
+    ok('plan_check_file accepts a path + workspace', v({ path: '.plans/hr-portal.md', workspace: 'hr' }));
+    ok('plan_check_file refuses no path', !v({ workspace: 'hr' }));
+    ok('plan_check_file states the plan format', !!t && t.description.includes('<!-- forge-plan -->'));
+    ok('instructions: the default names plan_check_file', serverInstructions(false).includes('plan_check_file'));
+}
+
 const guides = listGuides();
 ok(
     'the guides are there for the MCP resources (2 skills, SKILL.md each)',
