@@ -278,6 +278,49 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
     ok('instructions: the default names plan_check_file', serverInstructions(false).includes('plan_check_file'));
 }
 
+// B5 references: list / read / view are offline reads; add and capture write local files only (not instance writes).
+{
+    const t = (n: string) => TOOLS.find((x) => x.name === n);
+    for (const n of ['ref_list', 'ref_read', 'ref_view'])
+        ok(`${n}: listed, read-only, offline-capable`, !!t(n) && !t(n)!.write && !t(n)!.localWrite && !!t(n)!.offline);
+    for (const n of ['ref_add', 'ref_capture'])
+        ok(`${n}: a local write (not an instance write)`, !!t(n) && !t(n)!.write && !!t(n)!.localWrite);
+    const cap = compiled.get('ref_capture')!;
+    ok('ref_capture accepts url + widths + modes + instance', cap({ url: '/esc', widths: [1440, 390], modes: ['dark'], instance: true }));
+    ok('ref_capture refuses a width under 320', !cap({ url: 'https://x.test', widths: [100] }));
+    ok('ref_capture refuses a third mode', !cap({ url: 'https://x.test', modes: ['sepia'] }));
+    ok('ref_read refuses a bad id', !compiled.get('ref_read')!({ id: '../x' }));
+    ok('instructions name the reference tools', ['ref_list', 'ref_view', 'ref_capture'].every((n) => serverInstructions(false).includes(n)));
+    ok('Forge instructions name the reference tools', serverInstructions(false, true).includes('ref_view'));
+
+    // The tools run on a temp workspace (no instance).
+    const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const ws = mkdtempSync(join(tmpdir(), 'mcp-refs-'));
+    writeFileSync(join(ws, 'forge.workspace.json'), '{}');
+    mkdirSync(join(ws, 'shots'));
+    const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+    );
+    writeFileSync(join(ws, 'shots', 'home.png'), png);
+    const added: any = await t('ref_add')!.run(null as any, { files: ['shots/home.png'], title: 'Home', workspace: ws });
+    ok('ref_add keeps a workspace file', added.ref?.id === 'home' && added.ref.license === 'study-only', added);
+    const listed: any = await t('ref_list')!.run(null as any, { workspace: ws });
+    ok('ref_list lists it with the study-only rule', listed.refs[0]?.id === 'home' && /never paste/.test(listed.rule));
+    const viewed: any = await t('ref_view')!.run(null as any, { id: 'home', workspace: ws });
+    ok('ref_view returns an image block', viewed.image?.mimeType === 'image/png' && viewed.image.data === png.toString('base64'));
+    let err = '';
+    try {
+        await t('ref_read')!.run(null as any, { id: 'home', path: '../forge.workspace.json', workspace: ws });
+    } catch (e: any) {
+        err = e.code;
+    }
+    ok('ref_read refuses an escape', err === 'bad_path', err);
+    rmSync(ws, { recursive: true, force: true });
+}
+
 const guides = listGuides();
 ok(
     'the guides are there for the MCP resources (2 skills, SKILL.md each)',

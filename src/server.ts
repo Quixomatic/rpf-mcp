@@ -13,6 +13,7 @@ import { configProblem, type Config } from '@quixomatic/forge-core/config.ts';
 import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
 import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/forge-core/workspace/remote.ts';
 import { describeAuth } from '@quixomatic/forge-core/auth.ts';
+import { RefError } from '@quixomatic/forge-core/refs/refs.ts';
 import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
 import { TOOLS, toolHost } from './tools.ts';
 import { closeAgentBrowsers } from '@quixomatic/forge-core/dev/agent.ts';
@@ -57,6 +58,7 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
         return [
             'rpf tools for React Portal on a ServiceNow instance, as the signed-in user (their Studio roles apply).',
             "The work happens in a local workspace: the session's system prompt sets the workflow and already holds the orientation (don't call orientation). New components: scaffold_component. Instance writes (create_*, update_*, apply_spec, place_component) only exist when the user allows remote writes, and every write accepts dryRun: true. Nothing is ever published or deleted.",
+            'Design references live in references/ (ref_list, ref_read, ref_view; ref_capture for a page, ref_add to keep an attachment): study-only ones are matched, never copied.',
             dry,
         ]
             .filter(Boolean)
@@ -66,6 +68,7 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
         'Workflow: orientation first (the hard rules, the workspace, the instance, the component anatomy, the examples, a catalog summary and a reading list; read what its reading list names for the task); get_context for identity and scope; before you create a page or a component, find_pattern with what you build and show_example to open its example live, then search_catalog for pieces to reuse (where_used shows real placements); search_docs / lookup_api / read_doc before writing code.',
         'Data, as the user and read-only: data_find_tables, describe_table, data_relations, data_query (it flags query terms on fields that do not exist, which the platform drops silently: check every filter with it), data_sample, data_stats, data_graphql (queries only), data_table_api.',
         'In a local workspace: scaffold_component for a new component (every file its kind needs, or from an example), dev_stage to preview components of a component workspace, workspace_check before any push.',
+        'Design references: ref_list, then ref_view (images) and ref_read (source, dom.html, styles.json); ref_capture captures a URL (screenshots per width and mode, DOM, computed styles; instance: true for a page of the instance), ref_add keeps files. study-only references are matched, never copied: write your own code.',
         'Bigger builds start with a plan: write .plans/<slug>.md in the plan format (plan_check_file states it), run plan_check_file until it has no errors, and build only after the user approves it.',
         'Remote authoring: create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
         'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
@@ -277,6 +280,9 @@ export async function startServer(config: Config, opts: { name?: string; rpfVers
                     true
                 );
             }
+            // Local reference errors carry their own code (not_found, bad_path, no_ui_session…).
+            if (e instanceof RefError)
+                return text({ error: { code: e.code, message: e.message } }, true);
             return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
         }
     });

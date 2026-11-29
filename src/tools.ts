@@ -14,8 +14,8 @@ import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rena
 import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
 import { agentPage, devJson, devSend, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { findWorkspace } from '@quixomatic/forge-core/profiles/profiles.ts';
 import { ORIENT_TOPICS, orient, renderOrientation } from '@quixomatic/forge-core/orient.ts';
 import { findExample, listExamples, readExampleFile } from '@quixomatic/forge-core/examples.ts';
@@ -35,6 +35,16 @@ import { findPatterns } from '@quixomatic/forge-core/discover/patterns.ts';
 import { checkPlanFile } from '@quixomatic/forge-core/plans-check.ts';
 import { PLAN_FORMAT } from '@quixomatic/forge-core/plans.ts';
 import { searchCatalogLive } from '@quixomatic/forge-core/discover/catalog.ts';
+import {
+    REF_LICENSES,
+    RefError,
+    addFiles,
+    licenseNote,
+    listRefs,
+    readRefFile,
+    viewRef,
+} from '@quixomatic/forge-core/refs/refs.ts';
+import { captureReference } from '@quixomatic/forge-core/refs/capture.ts';
 import {
     KINDS,
     resolveNewComponentId,
@@ -1929,6 +1939,233 @@ TOOLS.push({
     run: async (client, a) => {
         const dir = knowledgeWorkspace(a.workspace) || process.cwd();
         return checkPlanFile(String(a.path), { dir, client: toolHost.instanceConfigured ? client : null });
+    },
+});
+
+/* ---------------- References (.plans/forge-portal-builder.md §7, B5) ---------------- */
+
+/**
+ * A reference id argument.
+ */
+const REF_ID_ARG: Schema = {
+    type: 'string',
+    pattern: '^[a-z0-9][a-z0-9-]{0,63}$',
+    description: 'A reference id from ref_list (e.g. "esc-home")',
+};
+
+/**
+ * The folders ref_add may copy from: the workspace, and Forge's attachment store for the project (FORGE_ATTACHMENTS_DIR,
+ * set by Forge for its rpf children). Outside Forge (Claude Code with rpf mcp) any readable file may be added: the
+ * client has file access of its own there.
+ * @param ws the workspace folder
+ * @param p the path the agent gave
+ * @returns the absolute real path
+ */
+function refSourcePath(ws: string, p: string): string {
+    const abs = isAbsolute(p) ? p : join(ws, p);
+    if (!existsSync(abs)) throw new RefError('not_found', `${p} not found`);
+    const real = realpathSync.native(abs);
+    // Forge sets FORGE_ATTACHMENTS_DIR for its rpf children (both connection kinds).
+    if (!toolHost.forge && !process.env.FORGE_ATTACHMENTS_DIR) return real;
+    const roots = [ws, process.env.FORGE_ATTACHMENTS_DIR || ''].filter(Boolean).map((r) => {
+        try {
+            return realpathSync.native(r);
+        } catch {
+            return r;
+        }
+    });
+    const within = (root: string) => {
+        const rel = relative(root, real);
+        return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+    };
+    if (!roots.some(within))
+        throw new RefError('bad_path', `${p} is outside the workspace and this project's chat attachments`);
+    return real;
+}
+
+/** The workspace a reference tool works on, or an error naming how to give one. */
+function refWorkspace(arg: unknown): string {
+    const dir = knowledgeWorkspace(arg);
+    if (!dir) throw new RefError('no_workspace', 'References live in a workspace: pass workspace, or run in one');
+    return dir;
+}
+
+TOOLS.push({
+    name: 'ref_list',
+    description:
+        "The workspace's design references (references/index.json): id, title, kind (image, url capture, instance capture, linked source folder), files, license and the cached image description. study-only references are for matching the look and behavior: write your own code, never paste their source. Read one with ref_read, look at an image with ref_view. Read-only, local. CLI: rpf refs list.",
+    inputSchema: obj({ workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' } }),
+    write: false,
+    offline: true,
+    run: async (_c, a) => {
+        const dir = refWorkspace(a.workspace);
+        const refs = listRefs(dir).map((r) => ({
+            id: r.id,
+            title: r.title,
+            kind: r.kind,
+            license: r.license,
+            files: r.files,
+            ...(r.source.url ? { url: r.source.url } : {}),
+            ...(r.source.path ? { linkedFolder: r.source.path } : {}),
+            ...(r.widths ? { widths: r.widths, modes: r.modes } : {}),
+            ...(r.description ? { description: r.description } : {}),
+            ...(r.notes ? { notes: r.notes } : {}),
+            ...(r.tags.length ? { tags: r.tags } : {}),
+        }));
+        return {
+            refs,
+            ...(refs.some((r) => r.license === 'study-only') ? { rule: licenseNote('study-only') } : {}),
+        };
+    },
+});
+
+TOOLS.push({
+    name: 'ref_read',
+    description:
+        "Read a reference: no path lists its files (a linked source folder's tree, read-only); a text file (source, dom.html with scripts removed, styles.json with the computed styles of header, nav, headings, buttons, links, cards and inputs, notes) comes back with line paging (from / to, up to 2000 lines). Images: ref_view. Paths stay inside the reference (no .., no symlink escape). Respect the license: study-only means quote identifiers and measurements only. CLI: rpf refs show <id> [file].",
+    inputSchema: obj(
+        {
+            id: REF_ID_ARG,
+            path: { type: 'string', maxLength: 500, description: 'A file or folder inside the reference' },
+            from: { type: 'integer', minimum: 1, description: 'First line (1-based)' },
+            to: { type: 'integer', minimum: 1, description: 'Last line' },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['id']
+    ),
+    write: false,
+    offline: true,
+    run: async (_c, a) => {
+        const r = readRefFile(refWorkspace(a.workspace), String(a.id), { path: a.path, from: a.from, to: a.to });
+        return { ...r, rule: licenseNote(r.license) };
+    },
+});
+
+TOOLS.push({
+    name: 'ref_view',
+    description:
+        "Look at a reference image (default: its main image, the widest light capture): the image, plus its cached description when one was made (models without vision get the description; Forge makes one with a vision helper model the first time). CLI: rpf refs show <id> <file>.",
+    inputSchema: obj(
+        {
+            id: REF_ID_ARG,
+            file: { type: 'string', maxLength: 300, description: 'An image of the reference (e.g. "390-dark.png")' },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['id']
+    ),
+    write: false,
+    offline: true,
+    run: async (_c, a) => {
+        const v = viewRef(refWorkspace(a.workspace), String(a.id), a.file ? String(a.file) : undefined);
+        return {
+            id: v.id,
+            file: v.file,
+            bytes: v.bytes,
+            license: v.license,
+            ...(v.description ? { description: v.description } : {}),
+            image: { mimeType: v.mimeType, data: v.base64 },
+        };
+    },
+});
+
+TOOLS.push({
+    name: 'ref_add',
+    description:
+        "Keep files as a reference (references/<id>/ with ref.json): images the user attached in chat (their saved path), or files of the workspace. Copies, never moves; the license starts as study-only unless the user said the material is their own. into adds to an existing reference. Local only. CLI: rpf refs add <files…>.",
+    inputSchema: obj(
+        {
+            files: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 50,
+                items: { type: 'string', minLength: 1, maxLength: 1000 },
+                description: 'Paths of the files (a chat attachment\'s saved path, or a workspace path)',
+            },
+            title: { type: 'string', maxLength: 120 },
+            id: { type: 'string', maxLength: 64, description: 'A wanted id (made unique)' },
+            into: { ...REF_ID_ARG, description: 'Add to this existing reference' },
+            license: { type: 'string', enum: [...REF_LICENSES] },
+            notes: { type: 'string', maxLength: 4000, description: 'What to match from it' },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['files']
+    ),
+    write: false,
+    localWrite: true,
+    offline: true,
+    run: async (_c, a) => {
+        const dir = refWorkspace(a.workspace);
+        const files = (a.files as string[]).map((p) => {
+            const path = refSourcePath(dir, p);
+            // Chat attachments are stored as <id>.<ext>; their real name is in the meta file beside them.
+            let name = path.split(/[\\/]/).pop() || 'file';
+            try {
+                const meta = JSON.parse(readFileSync(path.replace(/\.[^.\\/]+$/, '') + '.json', 'utf8'));
+                if (meta && typeof meta.name === 'string') name = meta.name;
+            } catch {
+                // not an attachment
+            }
+            return { name, path };
+        });
+        const r = addFiles(dir, {
+            files,
+            title: a.title,
+            id: a.id,
+            into: a.into,
+            license: a.license,
+            notes: a.notes,
+        });
+        return { ref: { id: r.id, title: r.title, kind: r.kind, files: r.files, license: r.license } };
+    },
+});
+
+TOOLS.push({
+    name: 'ref_capture',
+    description:
+        "Capture a web page as a reference with the capture browser (its own headless profile and a fresh context per capture: no cookies of the user or the instance): a screenshot per width and mode (prefers-color-scheme), the rendered DOM with scripts removed (dom.html) and the computed styles of landmark elements (styles.json). instance: true captures a page of this workspace's instance (url a path like /esc) with a read-only UI session minted from the profile, as rpf dev does; OAuth and API-key profiles can't and say so. In Forge an external URL needs the user's approval each time. Local files only (references/<id>/). CLI: rpf refs capture <url>.",
+    inputSchema: obj(
+        {
+            url: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 2000,
+                description: 'An http(s) URL; with instance, a path on the instance ("/esc") or a URL on its host',
+            },
+            widths: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 4,
+                items: { type: 'integer', minimum: 320, maximum: 2560 },
+                description: 'CSS widths (default [1440, 390])',
+            },
+            modes: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 2,
+                items: { type: 'string', enum: ['light', 'dark'] },
+                description: 'Color schemes (default ["light"])',
+            },
+            instance: { type: 'boolean', description: "A page of the workspace's instance, with the profile's UI session" },
+            id: { type: 'string', maxLength: 64, description: 'A wanted id; an existing capture with this id is captured again' },
+            title: { type: 'string', maxLength: 120 },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['url']
+    ),
+    write: false,
+    localWrite: true,
+    offline: true,
+    run: async (client, a) => {
+        const dir = refWorkspace(a.workspace);
+        const r = await captureReference(
+            dir,
+            { url: String(a.url), widths: a.widths, modes: a.modes, instance: !!a.instance, id: a.id, title: a.title },
+            { client: a.instance && toolHost.instanceConfigured ? client : null }
+        );
+        return {
+            ref: { id: r.id, title: r.title, kind: r.kind, files: r.files, license: r.license, url: r.source.url },
+            next: `ref_view { id: "${r.id}" } to look at it; ref_read { id: "${r.id}", path: "styles.json" } for measurements.`,
+        };
     },
 });
 
