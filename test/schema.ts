@@ -278,6 +278,12 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
     ok('instructions: the default names plan_check_file', serverInstructions(false).includes('plan_check_file'));
 }
 
+// workspace_check only reports (Prettier and lint findings, compiles, the push dry run): read-only, so no client asks.
+{
+    const t = TOOLS.find((x) => x.name === 'workspace_check');
+    ok('workspace_check: read-only (not a write, not a local write)', !!t && !t.write && !t.localWrite);
+}
+
 // B5 references: list / read / view are offline reads; add and capture write local files only (not instance writes).
 {
     const t = (n: string) => TOOLS.find((x) => x.name === n);

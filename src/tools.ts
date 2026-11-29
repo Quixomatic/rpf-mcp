@@ -12,7 +12,7 @@ import { push as workspacePush } from '@quixomatic/forge-core/workspace/push.ts'
 import { check as workspaceCheck } from '@quixomatic/forge-core/workspace/check.ts';
 import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rename.ts';
 import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
-import { agentPage, devJson, devSend, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
+import { agentPage, devJson, devSend, openedAgentPage, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
@@ -47,6 +47,13 @@ import {
 import { captureReference } from '@quixomatic/forge-core/refs/capture.ts';
 import { COMPARE_KINDS, compactResult, compareReference } from '@quixomatic/forge-core/compare/compare.ts';
 import { evidenceFile, keepScreenshot, listEvidence } from '@quixomatic/forge-core/compare/evidence.ts';
+import {
+    MODEL_IMAGE_MAX_WIDTH,
+    modelImage,
+    modelImageFormat,
+    modelImageMaxWidth,
+    pageImageEncoder,
+} from '@quixomatic/forge-core/compare/model-image.ts';
 import { referenceFacts } from '@quixomatic/forge-core/compare/source.ts';
 import { checkPlanItem } from '@quixomatic/forge-core/plans-parity.ts';
 import { reuseReport } from '@quixomatic/forge-core/reuse.ts';
@@ -1512,7 +1519,9 @@ TOOLS.push({
         ['workspace']
     ),
     write: false,
-    localWrite: true,
+    // A report only (readOnlyHint true): Prettier and the lint compare without rewriting, compiles save nothing. Its
+    // only writes are rpf's own bookkeeping under .forge/ (last-plan.json, the tsc config), never workspace files.
+    localWrite: false,
     run: (client, args) => workspaceCheck(client, args),
 });
 
@@ -1745,7 +1754,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'data_query',
     description:
-        'Run an encoded query on a table as YOU, read-only: { count (up to 1,000), rows (at most 20, record values only while the instance allows samples), invalidTerms, appliedQuery, hiddenFields, sensitiveFields }. Every term is checked: the platform silently drops a condition on a field that does not exist, so a list filter that "works" may return everything; invalidTerms names them and appliedQuery is what really ran. Check every fixedQuery / query option and server.js query with it before using it. Passwords and encrypted fields are never returned; journals come back as entry counts. On instances before React Portal 1.74: the Table API, validated: false (no term validation).',
+        'Run an encoded query on a table as YOU, read-only, through the platform Table API exactly like `now-sdk query` (so tables of other scopes, such as HR, answer as they do for you): { count, rows (at most 20, record values only while the instance allows samples), invalidTerms, appliedQuery, nextOffset, sensitiveFields, journalFields, hiddenFields, source }. Every term is checked against the dictionary (dot-walks too): the platform silently drops a condition on a field that does not exist, so a list filter that "works" may return everything; invalidTerms names them and appliedQuery is what really ran. Check every fixedQuery / query option and server.js query with it before using it. count is X-Total-Count, counted before ACLs (countApproximate when the page came back short). Passwords, encrypted and journal values are never returned. When the Table API refuses you (no REST access, an OAuth scope) React Portal\'s /data/query answers instead (source: forge-api). A table you can read may still refuse a server.js running in another app\'s scope: plan_check_file warns (query_scope_access).',
     inputSchema: obj(
         {
             table: TABLE,
@@ -1764,7 +1773,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'data_sample',
     description:
-        'A few records of a table (at most 5, display values by default), as YOU see them: data_query in sample mode, so the same checks, caps and sample policy apply. For a feel of real values (state labels, reference names) before choosing columns or writing a renderer.',
+        'A few records of a table (at most 5, display values by default), as YOU see them through the Table API: data_query in sample mode, so the same checks, caps and sample policy apply. For a feel of real values (state labels, reference names) before choosing columns or writing a renderer.',
     inputSchema: obj(
         {
             table: TABLE,
@@ -1817,7 +1826,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'data_table_api',
     description:
-        "Read rows exactly as a component's useTableQuery would get them from the platform Table API (raw values by default), as YOU: at most 20 rows, strings cut at 200 characters, password / encrypted / journal fields left out, the sample policy applied. No term validation (data_query validates).",
+        "Read rows exactly as a component's useTableQuery would get them from the platform Table API (raw values by default), as YOU: at most 20 rows, strings cut at 200 characters, password / encrypted / journal fields left out, the sample policy applied. No term validation and no fallback (data_query reads the same API and validates every term).",
     inputSchema: obj(
         {
             table: TABLE,
@@ -2048,6 +2057,60 @@ TOOLS.push({
     },
 });
 
+/**
+ * The arguments of the tools whose result carries an image for the model (screenshots, compare composites, reference
+ * images). Images are billed by pixel size, so the model's copy is at most MODEL_IMAGE_MAX_WIDTH wide unless asked for
+ * more; files on disk keep full resolution. Forge pins imageFormat per provider (png where WebP isn't accepted).
+ */
+const IMAGE_ARGS: Record<string, Schema> = {
+    fullResolution: {
+        type: 'boolean',
+        description: `Send the image at full resolution instead of at most ${MODEL_IMAGE_MAX_WIDTH} px wide: only when you need fine detail (an image costs about width × height / 750 tokens)`,
+    },
+    maxWidth: {
+        type: 'integer',
+        minimum: 256,
+        maximum: 8192,
+        description: `The widest image to send (default ${MODEL_IMAGE_MAX_WIDTH}; never upscaled)`,
+    },
+    imageFormat: {
+        type: 'string',
+        enum: ['webp', 'png'],
+        description: 'How the image is encoded (default webp; png for clients that can’t read WebP)',
+    },
+};
+
+/**
+ * A tool result with the model's copy of an image (the server turns `image` into an image content block): shrunk to
+ * the call's width (aspect kept, never upscaled) and encoded as the call asks; WebP is encoded in a page of the agent
+ * browser when one is at hand, else the image goes as PNG. A shrunk image says so (`imageSize`), since boxes in the
+ * result are in full-size pixels.
+ * @param data the result's other fields
+ * @param image the full-size image (base64 or bytes) and its type
+ * @param args the call's arguments (fullResolution, maxWidth, imageFormat)
+ * @param page a browser page for encoding, if any
+ */
+async function withModelImage(
+    data: Record<string, unknown>,
+    image: { data: string | Uint8Array; mimeType?: string },
+    args: any,
+    page: { evaluate(expression: string, timeoutMs?: number): Promise<any> } | null
+): Promise<Record<string, unknown>> {
+    const img = await modelImage(image, {
+        maxWidth: modelImageMaxWidth(args || {}),
+        format: modelImageFormat(args?.imageFormat),
+        encoder: page ? pageImageEncoder(page) : null,
+    });
+    const shrunk = img.width !== img.sourceWidth || img.height !== img.sourceHeight;
+    return {
+        ...data,
+        ...(shrunk
+            ? { imageSize: `${img.width}×${img.height}, scaled from ${img.sourceWidth}×${img.sourceHeight}` }
+            : {}),
+        image: { mimeType: img.mimeType, data: img.data },
+    };
+}
+
 TOOLS.push({
     name: 'ref_view',
     description:
@@ -2056,6 +2119,7 @@ TOOLS.push({
         {
             id: REF_ID_ARG,
             file: { type: 'string', maxLength: 300, description: 'An image of the reference (e.g. "390-dark.png")' },
+            ...IMAGE_ARGS,
             workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
         },
         ['id']
@@ -2063,15 +2127,22 @@ TOOLS.push({
     write: false,
     offline: true,
     run: async (_c, a) => {
-        const v = viewRef(refWorkspace(a.workspace), String(a.id), a.file ? String(a.file) : undefined);
-        return {
-            id: v.id,
-            file: v.file,
-            bytes: v.bytes,
-            license: v.license,
-            ...(v.description ? { description: v.description } : {}),
-            image: { mimeType: v.mimeType, data: v.base64 },
-        };
+        const dir = refWorkspace(a.workspace);
+        const v = viewRef(dir, String(a.id), a.file ? String(a.file) : undefined);
+        // WebP needs a canvas: an agent browser page already open in this server, never a new browser for this.
+        const page = await openedAgentPage(dir).catch(() => null);
+        return withModelImage(
+            {
+                id: v.id,
+                file: v.file,
+                bytes: v.bytes,
+                license: v.license,
+                ...(v.description ? { description: v.description } : {}),
+            },
+            { data: v.base64, mimeType: v.mimeType },
+            a,
+            page
+        );
     },
 });
 
@@ -2229,12 +2300,6 @@ const SELECTOR: Schema = {
     description:
         'An element: a CSS selector (it pierces the portal shadow roots), "text=<visible text>" or "role=<role>[name=<accessible name>]"',
 };
-
-/** A tool result with a PNG for MCP clients (the server turns `image` into an image content block). */
-const withImage = (data: Record<string, unknown>, png: string) => ({
-    ...data,
-    image: { mimeType: 'image/png', data: png },
-});
 
 /**
  * A dev page report as dev_open / dev_act return it by default: the server-call log as counts plus the failed
@@ -2403,6 +2468,7 @@ TOOLS.push({
                 description: 'Force the mode on the portal (never stored)',
             },
             screenshot: { type: 'boolean' },
+            ...IMAGE_ARGS,
             verbose: VERBOSE,
         },
         ['workspace']
@@ -2418,7 +2484,7 @@ TOOLS.push({
             theme: args.theme,
         });
         const report = args.verbose ? opened : compactReport(opened);
-        return args.screenshot ? withImage(report as any, await page.screenshot()) : report;
+        return args.screenshot ? withModelImage(report as any, { data: await page.screenshot() }, args, page) : report;
     },
 });
 
@@ -2435,6 +2501,7 @@ TOOLS.push({
             key: { type: 'string', maxLength: 40, description: 'press: the key or combination' },
             dy: { type: 'integer', description: 'scroll: pixels down (negative = up)' },
             screenshot: { type: 'boolean' },
+            ...IMAGE_ARGS,
             verbose: VERBOSE,
         },
         ['workspace', 'action']
@@ -2466,20 +2533,23 @@ TOOLS.push({
         await page.waitIdle(10000);
         const full = await page.report();
         const report = args.verbose ? full : compactReport(full);
-        return args.screenshot ? withImage(report as any, await page.screenshot()) : report;
+        return args.screenshot ? withModelImage(report as any, { data: await page.screenshot() }, args, page) : report;
     },
 });
 
 TOOLS.push({
     name: 'dev_screenshot',
     description:
-        'A PNG of the open dev page (viewport, or fullPage), with the problems of the page (failed or skipped server runs among them). The rpf diagnostics dock is hidden unless withDock. keep: true also saves it as evidence (.forge/compare/shot-…, local) and returns its id for plan_check (a behavior item checked with dev_act, a look item without a reference image).',
+        'A screenshot of the open dev page (viewport, or fullPage; sent at most ' +
+        MODEL_IMAGE_MAX_WIDTH +
+        ' px wide unless fullResolution or maxWidth), with the problems of the page (failed or skipped server runs among them). The rpf diagnostics dock is hidden unless withDock. keep: true also saves it as evidence (.forge/compare/shot-…, local) and returns its id for plan_check (a behavior item checked with dev_act, a look item without a reference image).',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
             fullPage: { type: 'boolean' },
             withDock: { type: 'boolean' },
             keep: { type: 'boolean', description: 'Save the shot as evidence and return its id (shot-…)' },
+            ...IMAGE_ARGS,
         },
         ['workspace']
     ),
@@ -2492,7 +2562,13 @@ TOOLS.push({
             ? keepScreenshot(workspaceDir(String(args.workspace)), png, { url: r.url, title: r.title })
             : undefined;
         const problems = Array.isArray(r.problems) && r.problems.length ? { problems: r.problems } : {};
-        return withImage({ url: r.url, title: r.title, ...problems, ...(evidence ? { evidence } : {}) }, png);
+        // The evidence file keeps the full-size PNG; only the model's copy shrinks.
+        return withModelImage(
+            { url: r.url, title: r.title, ...problems, ...(evidence ? { evidence } : {}) },
+            { data: png, mimeType: 'image/png' },
+            args,
+            page
+        );
     },
 });
 
@@ -2607,6 +2683,7 @@ TOOLS.push({
             },
             file: { type: 'string', maxLength: 300, description: 'A specific image of the reference' },
             page: { type: 'string', maxLength: 120, description: 'Your agent page key, when you are a parallel agent' },
+            ...IMAGE_ARGS,
             workspace: WORKSPACE,
         },
         ['ref', 'workspace']
@@ -2638,8 +2715,10 @@ TOOLS.push({
             }
         );
         const out = compactResult(r);
+        // composite.png on disk stays full size (the Compare tab and plan_check evidence); the model gets a copy.
         const png = evidenceFile(dir, r.id, 'composite.png');
-        return png ? withImage(out, png.toString('base64')) : out;
+        const page = png ? await openedAgentPage(dir).catch(() => null) : null;
+        return png ? withModelImage(out, { data: png, mimeType: 'image/png' }, a, page) : out;
     },
 });
 
