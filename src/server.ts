@@ -14,6 +14,7 @@ import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
 import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/forge-core/workspace/remote.ts';
 import { describeAuth } from '@quixomatic/forge-core/auth.ts';
 import { RefError } from '@quixomatic/forge-core/refs/refs.ts';
+import { ParityError } from '@quixomatic/forge-core/plans.ts';
 import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
 import { TOOLS, toolHost } from './tools.ts';
 import { closeAgentBrowsers } from '@quixomatic/forge-core/dev/agent.ts';
@@ -70,9 +71,11 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
         'In a local workspace: scaffold_component for a new component (every file its kind needs, or from an example), dev_stage to preview components of a component workspace, workspace_check before any push.',
         'Design references: ref_list, then ref_view (images) and ref_read (source, dom.html, styles.json); ref_capture captures a URL (screenshots per width and mode, DOM, computed styles; instance: true for a page of the instance), ref_add keeps files. study-only references are matched, never copied: write your own code.',
         'Bigger builds start with a plan: write .plans/<slug>.md in the plan format (plan_check_file states it), run plan_check_file until it has no errors, and build only after the user approves it.',
+        "Parity with references: ref_compare compares a reference with a route of the running rpf dev page: when the reference has source (a linked folder, or a capture's dom.html) its exact values come first, with file:line (fix those, don't guess); then the capture's styles.json; then pixels, with one labeled composite image. Record each parity checklist item with plan_check (a look item passes only with evidence: the compare id). reuse_report shows how much of the build reused existing components.",
         'Remote authoring: create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
         'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
         'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_act to click / type / press, dev_inspect for the accessibility tree, console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
+        'Parallel agents (when you split a build across sub-agents): they share the one workspace, split by ownership. Give each build sub-agent its own component folder (components/@ns/key/**) and its own dev_* page key; portal.mjs, themes/, forge.workspace.json, .plans/ and pushes stay with you, and sub-agents propose page, placement and theme changes in their final report instead of making them. plan_check_file warns about plan items that break this.',
         'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
         'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
         "Application scope: any app can own portals, components and themes (like Service Portal and Workspace content). New ones land in the user's current application (get_context scope.authoringApp; never Global); a portal's pages, placements and menus follow the portal's app. Editing a record needs its app to be current (wrong_scope otherwise: switch_app, and tell the user it changes their picker). Pass app on writes to pin the target app. Using React Portal's own components and themes from any app is fine; components or themes of a third app trigger a cross-app warning (they won't travel in the portal app's update set).",
@@ -281,7 +284,8 @@ export async function startServer(config: Config, opts: { name?: string; rpfVers
                 );
             }
             // Local reference errors carry their own code (not_found, bad_path, no_ui_session…).
-            if (e instanceof RefError) return text({ error: { code: e.code, message: e.message } }, true);
+            if (e instanceof RefError || e instanceof ParityError)
+                return text({ error: { code: e.code, message: e.message } }, true);
             return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
         }
     });

@@ -45,6 +45,11 @@ import {
     viewRef,
 } from '@quixomatic/forge-core/refs/refs.ts';
 import { captureReference } from '@quixomatic/forge-core/refs/capture.ts';
+import { COMPARE_KINDS, compactResult, compareReference } from '@quixomatic/forge-core/compare/compare.ts';
+import { evidenceFile, keepScreenshot, listEvidence } from '@quixomatic/forge-core/compare/evidence.ts';
+import { referenceFacts } from '@quixomatic/forge-core/compare/source.ts';
+import { checkPlanItem } from '@quixomatic/forge-core/plans-parity.ts';
+import { reuseReport } from '@quixomatic/forge-core/reuse.ts';
 import {
     KINDS,
     resolveNewComponentId,
@@ -2183,14 +2188,26 @@ TOOLS.push({
 /**
  * The workspace's running `rpf dev` server, driven in a browser rpf controls: a visible window the user can watch
  * by default (FORGE_DEV_HEADLESS=1 for none, FORGE_DEV_ATTACH=<http://127.0.0.1:port> to use a running browser).
- * One browser and page per workspace, kept between calls. The page enters READ-ONLY (rpf refuses its writes:
- * Table API writes, server actions other than initialize / get), so none of these tools changes instance data.
+ * One browser per workspace, kept between calls, with one page per page key: parallel agents each drive their own
+ * page (.plans/forge-portal-builder.md §8.3). The key is the call's `page`, else FORGE_DEV_PAGE_KEY (one per MCP
+ * session, for a host that starts an MCP server per agent), else the default page. The page enters READ-ONLY (rpf
+ * refuses its writes: Table API writes, server actions other than initialize / get), so none of these tools changes
+ * instance data.
  */
 const devPage = (args: any) =>
     agentPage(workspaceDir(String(args.workspace)), {
         headless: process.env.FORGE_DEV_HEADLESS === '1',
         attach: process.env.FORGE_DEV_ATTACH || undefined,
+        pageKey: typeof args.page === 'string' && args.page ? args.page : process.env.FORGE_DEV_PAGE_KEY || '',
     });
+
+/** The page key argument of the dev_* page tools: each parallel agent drives its own page of the one browser. */
+const PAGE_KEY: Schema = {
+    type: 'string',
+    maxLength: 120,
+    description:
+        "Which page of the agent browser to drive (default: the main page). Parallel agents each pass their own key (e.g. their name) so they don't navigate each other's page; Forge pins it for its sub-agents.",
+};
 
 const SELECTOR: Schema = {
     type: 'string',
@@ -2432,16 +2449,25 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_screenshot',
     description:
-        'A PNG of the open dev page (viewport, or fullPage). The rpf diagnostics dock is hidden unless withDock.',
-    inputSchema: obj({ workspace: WORKSPACE, fullPage: { type: 'boolean' }, withDock: { type: 'boolean' } }, [
-        'workspace',
-    ]),
+        'A PNG of the open dev page (viewport, or fullPage). The rpf diagnostics dock is hidden unless withDock. keep: true also saves it as evidence (.forge/compare/shot-…, local) and returns its id for plan_check (a behavior item checked with dev_act, a look item without a reference image).',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            fullPage: { type: 'boolean' },
+            withDock: { type: 'boolean' },
+            keep: { type: 'boolean', description: 'Save the shot as evidence and return its id (shot-…)' },
+        },
+        ['workspace']
+    ),
     write: false,
     run: async (_c, args) => {
         const { page } = await devPage(args);
         const r = await page.report();
         const png = await page.screenshot({ fullPage: !!args.fullPage, withDock: !!args.withDock });
-        return withImage({ url: r.url, title: r.title }, png);
+        const evidence = args.keep
+            ? keepScreenshot(workspaceDir(String(args.workspace)), png, { url: r.url, title: r.title })
+            : undefined;
+        return withImage({ url: r.url, title: r.title, ...(evidence ? { evidence } : {}) }, png);
     },
 });
 
@@ -2517,4 +2543,178 @@ TOOLS.push({
         const { page } = await devPage(args);
         return { idle: await page.waitIdle(args.timeoutMs || 20000, args.quietMs ?? 600) };
     },
+});
+
+// Every tool that drives the page takes the page key (dev_status and dev_stage read the server, not a page).
+for (const t of TOOLS)
+    if (['dev_open', 'dev_act', 'dev_screenshot', 'dev_inspect', 'dev_eval', 'dev_wait_idle'].includes(t.name))
+        (t.inputSchema as any).properties.page = PAGE_KEY;
+
+/* ---------------- Visual comparison and the parity checklist (.plans/forge-portal-builder.md §9, B6) ---------------- */
+
+TOOLS.push({
+    name: 'ref_compare',
+    description:
+        "Compare a reference with a route of the workspace's running rpf dev page (read-only, its own page of the agent browser), in layers. source (first whenever the reference has source: a linked or copied folder, or a capture's dom.html): exact values read from the reference's code (tokens, CSS of header / nav / headings / buttons / cards, Tailwind classes and config, fonts, nav items, headings, routes, button copy) against our computed styles, DOM and portal.mjs routes; each mismatch names the reference's file:line (\"header height: reference 64px (src/layout/header.css:12), ours 56px\"): fix those values, don't guess. styles: a capture's styles.json against the same landmarks on our page. pixels: the reference image vs our page at the same width and mode: diff %, the five largest changed areas with the element under each, and ONE labeled composite image (reference | live) to judge by eye; pixel numbers only rank where to look. Returns compareId: cite it as plan_check evidence. study-only references: match values and structure, write your own code. CLI: rpf refs compare <id> <route>.",
+    inputSchema: obj(
+        {
+            ref: REF_ID_ARG,
+            route: {
+                type: 'string',
+                maxLength: 300,
+                description: 'Portal-relative route of our page (empty = home), as dev_open takes it',
+            },
+            width: {
+                type: 'integer',
+                minimum: 320,
+                maximum: 2560,
+                description: "CSS width (default: the reference's)",
+            },
+            mode: { type: 'string', enum: ['light', 'dark'] },
+            kind: {
+                type: 'string',
+                enum: [...COMPARE_KINDS],
+                description: 'Which layers (default all: source, styles and pixels where the reference has them)',
+            },
+            region: {
+                ...SELECTOR,
+                description: "Compare only this element's area (the same box is cut from the reference image)",
+            },
+            file: { type: 'string', maxLength: 300, description: 'A specific image of the reference' },
+            page: { type: 'string', maxLength: 120, description: 'Your agent page key, when you are a parallel agent' },
+            workspace: WORKSPACE,
+        },
+        ['ref', 'workspace']
+    ),
+    write: false,
+    // Needs the running dev server, not the instance's Forge API (the dev server holds its own session).
+    offline: true,
+    run: async (_c, a) => {
+        const dir = workspaceDir(String(a.workspace));
+        const key = (typeof a.page === 'string' && a.page) || process.env.FORGE_DEV_PAGE_KEY || '';
+        const r = await compareReference(
+            dir,
+            {
+                ref: String(a.ref),
+                route: a.route,
+                width: a.width,
+                mode: a.mode,
+                kind: a.kind,
+                region: a.region,
+                file: a.file,
+            },
+            {
+                browser: {
+                    headless: process.env.FORGE_DEV_HEADLESS === '1',
+                    attach: process.env.FORGE_DEV_ATTACH || undefined,
+                    // A page of its own (per agent), so the agent's page keeps its size and route.
+                    pageKey: key ? `${key}:compare` : 'compare',
+                },
+            }
+        );
+        const out = compactResult(r);
+        const png = evidenceFile(dir, r.id, 'composite.png');
+        return png ? withImage(out, png.toString('base64')) : out;
+    },
+});
+
+TOOLS.push({
+    name: 'ref_facts',
+    description:
+        "The exact values and structure read from a reference's source (a linked or copied folder, or a capture's dom.html), each with file:line: design tokens and CSS variables, landmark rules (header, nav, headings, buttons, cards, inputs) with var() resolved, fonts, breakpoints, the palette, landmarks, headings, nav items, routes and button copy. Cached per reference until a file changes. Offline (no dev server needed); ref_compare uses the same facts against the live page. study-only: values and structure only, never code. CLI: rpf refs facts <id>.",
+    inputSchema: obj(
+        {
+            id: REF_ID_ARG,
+            fresh: { type: 'boolean', description: 'Read the files again instead of the cache' },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['id']
+    ),
+    write: false,
+    offline: true,
+    run: async (_c, a) => {
+        const dir = refWorkspace(a.workspace);
+        const f = referenceFacts(dir, String(a.id), { fresh: !!a.fresh });
+        const cap = <T>(list: T[], n: number) => list.slice(0, n);
+        return {
+            ref: f.ref,
+            files: f.files.length,
+            tokens: cap(f.tokens, 120),
+            rules: cap(f.rules, 150),
+            fonts: cap(f.fonts, 30),
+            breakpoints: f.breakpoints,
+            colors: cap(f.colors, 40),
+            landmarks: cap(f.landmarks, 30),
+            headings: cap(f.headings, 40),
+            nav: cap(f.nav, 80),
+            routes: cap(f.routes, 60),
+            copy: cap(f.copy, 60),
+            ...(f.truncated ? { truncated: true } : {}),
+        };
+    },
+});
+
+TOOLS.push({
+    name: 'plan_check',
+    description:
+        "Record a parity checklist result in the plan file (.plans/<slug>.md): the item's box is ticked for pass and n/a (unticked for fail) and a `> check:` line under it keeps the status, the evidence and your note. A look item passes only with evidence that exists: a ref_compare compareId (cmp-…), a dev_screenshot kept with keep: true (shot-…) or an image path in the workspace. Behavior items (checked with dev_act) and content items may pass on the note. Returns what still blocks the item's phase: the build doesn't go on to the next phase until its parity items pass (or are n/a). Local only. CLI: rpf plan item <item> <status>.",
+    inputSchema: obj(
+        {
+            item: {
+                type: 'string',
+                pattern: '^[A-Za-z]{1,3}\\d+(\\.\\d+)*$',
+                description: 'The parity item id, e.g. C1',
+            },
+            status: { type: 'string', enum: ['pass', 'fail', 'n/a'] },
+            evidence: {
+                type: 'string',
+                maxLength: 300,
+                description: 'A compareId (cmp-…), a kept screenshot (shot-…) or an image path in the workspace',
+            },
+            note: { type: 'string', minLength: 1, maxLength: 400, description: 'What you compared and what you saw' },
+            plan: {
+                type: 'string',
+                maxLength: 300,
+                description: 'The plan file (default: the newest plan in .plans/ with this item)',
+            },
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['item', 'status', 'note']
+    ),
+    write: false,
+    localWrite: true,
+    offline: true,
+    run: async (_c, a) =>
+        checkPlanItem(refWorkspace(a.workspace), {
+            item: String(a.item),
+            status: a.status,
+            evidence: a.evidence,
+            note: String(a.note || ''),
+            plan: a.plan,
+        }),
+});
+
+TOOLS.push({
+    name: 'reuse_report',
+    description:
+        'How much of this build reused what exists (the workspace against its last pull, .forge/base/): new and changed pages, their placements split into existing components and components created here (reuse %), new components and lines written, host-kit imports in new code, and hand-rolled equivalents of kit pieces with file and line (a <table> where app/data-table fits, a hand-made dialog where components:dialog fits, raw <button> / <input> / <select>…). Read-only, local. CLI: rpf reuse.',
+    inputSchema: obj({
+        workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+    }),
+    write: false,
+    offline: true,
+    run: async (_c, a) => reuseReport(refWorkspace(a.workspace)),
+});
+
+TOOLS.push({
+    name: 'compare_list',
+    description:
+        'The saved comparisons and kept screenshots of the workspace (.forge/compare/), newest first: id, reference, route, width, mode, diff %, mismatch counts. Read-only, local.',
+    inputSchema: obj({
+        ref: { ...REF_ID_ARG, description: 'Only comparisons of this reference' },
+        workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+    }),
+    write: false,
+    offline: true,
+    run: async (_c, a) => ({ results: listEvidence(refWorkspace(a.workspace), { ref: a.ref, limit: 50 }) }),
 });
