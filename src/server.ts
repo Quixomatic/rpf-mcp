@@ -281,8 +281,7 @@ export async function startServer(config: Config, opts: { name?: string; rpfVers
                 );
             }
             // Local reference errors carry their own code (not_found, bad_path, no_ui_session…).
-            if (e instanceof RefError)
-                return text({ error: { code: e.code, message: e.message } }, true);
+            if (e instanceof RefError) return text({ error: { code: e.code, message: e.message } }, true);
             return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
         }
     });

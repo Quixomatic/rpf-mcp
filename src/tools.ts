@@ -1994,7 +1994,9 @@ TOOLS.push({
     name: 'ref_list',
     description:
         "The workspace's design references (references/index.json): id, title, kind (image, url capture, instance capture, linked source folder), files, license and the cached image description. study-only references are for matching the look and behavior: write your own code, never paste their source. Read one with ref_read, look at an image with ref_view. Read-only, local. CLI: rpf refs list.",
-    inputSchema: obj({ workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' } }),
+    inputSchema: obj({
+        workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+    }),
     write: false,
     offline: true,
     run: async (_c, a) => {
@@ -2044,7 +2046,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'ref_view',
     description:
-        "Look at a reference image (default: its main image, the widest light capture): the image, plus its cached description when one was made (models without vision get the description; Forge makes one with a vision helper model the first time). CLI: rpf refs show <id> <file>.",
+        'Look at a reference image (default: its main image, the widest light capture): the image, plus its cached description when one was made (models without vision get the description; Forge makes one with a vision helper model the first time). CLI: rpf refs show <id> <file>.',
     inputSchema: obj(
         {
             id: REF_ID_ARG,
@@ -2071,7 +2073,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'ref_add',
     description:
-        "Keep files as a reference (references/<id>/ with ref.json): images the user attached in chat (their saved path), or files of the workspace. Copies, never moves; the license starts as study-only unless the user said the material is their own. into adds to an existing reference. Local only. CLI: rpf refs add <files…>.",
+        'Keep files as a reference (references/<id>/ with ref.json): images the user attached in chat (their saved path), or files of the workspace. Copies, never moves; the license starts as study-only unless the user said the material is their own. into adds to an existing reference. Local only. CLI: rpf refs add <files…>.',
     inputSchema: obj(
         {
             files: {
@@ -2079,7 +2081,7 @@ TOOLS.push({
                 minItems: 1,
                 maxItems: 50,
                 items: { type: 'string', minLength: 1, maxLength: 1000 },
-                description: 'Paths of the files (a chat attachment\'s saved path, or a workspace path)',
+                description: "Paths of the files (a chat attachment's saved path, or a workspace path)",
             },
             title: { type: 'string', maxLength: 120 },
             id: { type: 'string', maxLength: 64, description: 'A wanted id (made unique)' },
@@ -2145,8 +2147,15 @@ TOOLS.push({
                 items: { type: 'string', enum: ['light', 'dark'] },
                 description: 'Color schemes (default ["light"])',
             },
-            instance: { type: 'boolean', description: "A page of the workspace's instance, with the profile's UI session" },
-            id: { type: 'string', maxLength: 64, description: 'A wanted id; an existing capture with this id is captured again' },
+            instance: {
+                type: 'boolean',
+                description: "A page of the workspace's instance, with the profile's UI session",
+            },
+            id: {
+                type: 'string',
+                maxLength: 64,
+                description: 'A wanted id; an existing capture with this id is captured again',
+            },
             title: { type: 'string', maxLength: 120 },
             workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
         },

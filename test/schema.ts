@@ -286,11 +286,17 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
     for (const n of ['ref_add', 'ref_capture'])
         ok(`${n}: a local write (not an instance write)`, !!t(n) && !t(n)!.write && !!t(n)!.localWrite);
     const cap = compiled.get('ref_capture')!;
-    ok('ref_capture accepts url + widths + modes + instance', cap({ url: '/esc', widths: [1440, 390], modes: ['dark'], instance: true }));
+    ok(
+        'ref_capture accepts url + widths + modes + instance',
+        cap({ url: '/esc', widths: [1440, 390], modes: ['dark'], instance: true })
+    );
     ok('ref_capture refuses a width under 320', !cap({ url: 'https://x.test', widths: [100] }));
     ok('ref_capture refuses a third mode', !cap({ url: 'https://x.test', modes: ['sepia'] }));
     ok('ref_read refuses a bad id', !compiled.get('ref_read')!({ id: '../x' }));
-    ok('instructions name the reference tools', ['ref_list', 'ref_view', 'ref_capture'].every((n) => serverInstructions(false).includes(n)));
+    ok(
+        'instructions name the reference tools',
+        ['ref_list', 'ref_view', 'ref_capture'].every((n) => serverInstructions(false).includes(n))
+    );
     ok('Forge instructions name the reference tools', serverInstructions(false, true).includes('ref_view'));
 
     // The tools run on a temp workspace (no instance).
@@ -305,12 +311,19 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
         'base64'
     );
     writeFileSync(join(ws, 'shots', 'home.png'), png);
-    const added: any = await t('ref_add')!.run(null as any, { files: ['shots/home.png'], title: 'Home', workspace: ws });
+    const added: any = await t('ref_add')!.run(null as any, {
+        files: ['shots/home.png'],
+        title: 'Home',
+        workspace: ws,
+    });
     ok('ref_add keeps a workspace file', added.ref?.id === 'home' && added.ref.license === 'study-only', added);
     const listed: any = await t('ref_list')!.run(null as any, { workspace: ws });
     ok('ref_list lists it with the study-only rule', listed.refs[0]?.id === 'home' && /never paste/.test(listed.rule));
     const viewed: any = await t('ref_view')!.run(null as any, { id: 'home', workspace: ws });
-    ok('ref_view returns an image block', viewed.image?.mimeType === 'image/png' && viewed.image.data === png.toString('base64'));
+    ok(
+        'ref_view returns an image block',
+        viewed.image?.mimeType === 'image/png' && viewed.image.data === png.toString('base64')
+    );
     let err = '';
     try {
         await t('ref_read')!.run(null as any, { id: 'home', path: '../forge.workspace.json', workspace: ws });
