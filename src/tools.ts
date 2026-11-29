@@ -1492,7 +1492,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'workspace_check',
     description:
-        "Everything a workspace_push would run into, in one report, without writing to the instance: the three-way status (conflicts, conflict markers), Prettier on every changed file, a lint of component code (compiler reserved names exports / module / require; responsive display variants that lose to later widget sheets), optional tsc (tsc: true; .forge/tsconfig.json over the host's runtime and kit types, informational), the instance compiling every changed component with the new files (nothing saved; new components compile on push), and the push dry run itself (references, regions, counters, scope; its planHash can be pushed directly, the same as workspace_push { dryRun: true }). updateSet: true also checks that every record the portal needs (records, criteria links, components, source files, theme, images, plus builds, build assets and deps and the release) is captured in the workspace's update set (needs read access to sys_update_xml, normally admin). ok is true when nothing would stop a push or leave the set incomplete. When the dry run is refused, missingRefs lists the records that point at records the request doesn't create, each page with the unfinished .plans/ phases that mention its route (plannedIn): those are expected while a later phase still has to build the page.",
+        "Everything a workspace_push would run into, in one report, without writing to the instance: the three-way status (conflicts, conflict markers), Prettier on every changed file, a lint of component code (compiler reserved names exports / module / require; responsive display variants that lose to later widget sheets), optional tsc (tsc: true; .forge/tsconfig.json over the host's runtime and kit types, informational), the instance compiling every changed component with the new files (nothing saved; new components compile on push), and the push dry run itself (references, regions, counters, scope; its planHash can be pushed directly, the same as workspace_push { dryRun: true }). updateSet: true also checks that every record the portal needs (records, criteria links, components, source files, theme, images, plus builds, build assets and deps and the release) is captured in the workspace's update set (needs read access to sys_update_xml, normally admin). ok is true when nothing would stop a push or leave the set incomplete. When the dry run is refused, missingRefs lists the records that point at records the request doesn't create, each page with the unfinished .plans/ phases that mention its route (plannedIn): those are expected while a later phase still has to build the page. warnings (never part of ok) lists components created in the workspace that no .plans/ plan in progress or completed names in its Components table: add them to the plan with a reason, or reuse existing components.",
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -1649,7 +1649,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'scaffold_component',
     description:
-        'Create a new component in a local workspace with every file its kind needs, never from a blank file. widget: main.tsx (useServer with a pending state), server.js (a commented IIFE: input, data, options, $sp.getParameter, GlideRecordSecure), options.schema.json, styles.css and component.json with placeable and serverMode "on-demand" (switch to "on-load" when the first render needs the data); layout: regions, <Region>, <SidePanelRegion>, CSS-only options; block: useBlock + <Region>; primitive: named exports + a preview default; utility: a named hook. from: start from an example instead (examples lists them; e.g. widget-server-user, layout-regions). In a component workspace the component joins the tracked list; preview it on the stage (dev_stage) and run workspace_check. Local files only, never overwrites (an existing folder is refused); nothing reaches the instance until a push.',
+        'Create a new component in a local workspace with every file its kind needs, never from a blank file. widget: main.tsx (useServer with a pending state), server.js (a commented IIFE: input, data, options, $sp.getParameter, GlideRecordSecure), options.schema.json, styles.css and component.json with placeable and serverMode "on-demand" (switch to "on-load" when the first render needs the data; a widget keeps server.js and serverMode even when unused: leave the stub, never delete it); layout: regions, <Region>, <SidePanelRegion>, CSS-only options; block: useBlock + <Region>; primitive: named exports + a preview default; utility: a named hook. from: start from an example instead (examples lists them; e.g. widget-server-user, layout-regions). In a component workspace the component joins the tracked list; preview it on the stage (dev_stage) and run workspace_check. Local files only, never overwrites (an existing folder is refused); nothing reaches the instance until a push.',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -1926,7 +1926,7 @@ TOOLS.push({
 
 TOOLS.push({
     name: 'plan_check_file',
-    description: `Check a plan file (.plans/<slug>.md) the way Forge does before the user approves it: every Pages row names a pattern id find_pattern knows or \`new: <reason of 8+ words>\`, every new component has a kind, a reason and what it starts from, every encoded query is run through data_query (read-only, as you) and has no invalid terms, every parity item names a reference in references/index.json and a width, phase and item ids are unique. Returns the problems (errors block approval) by line. Without the instance, pattern ids and queries become warnings. CLI: rpf plan check <file>. ${PLAN_FORMAT}`,
+    description: `Check a plan file (.plans/<slug>.md) the way Forge does before the user approves it: every Pages row names a pattern id find_pattern knows or \`new: <reason of 8+ words>\`, every new component has a kind, a reason and what it starts from, every encoded query is run through data_query (read-only, as you) and has no invalid terms, every parity item names a reference in references/index.json and a width, phase and item ids are unique. Also: ticked parity items need a recorded check with evidence (errors); warnings for a checklist below its size (two items per page up to 12) or without a phone width, dark mode or look items, generic or unrelated queries (active=true on a "my" page), a page's Data written as prose, a query fenced across scopes (query_scope_fenced: keep it in the table), and components created in the workspace that a plan in progress or completed doesn't list (component_not_in_plan). Returns the problems (errors block approval) by line. Without the instance, pattern ids and queries become warnings. CLI: rpf plan check <file>. ${PLAN_FORMAT}`,
     inputSchema: obj(
         {
             path: {
@@ -2129,7 +2129,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'ref_capture',
     description:
-        "Capture a web page as a reference with the capture browser (its own headless profile and a fresh context per capture: no cookies of the user or the instance): a screenshot per width and mode (prefers-color-scheme), the rendered DOM with scripts removed (dom.html) and the computed styles of landmark elements (styles.json). instance: true captures a page of this workspace's instance (url a path like /esc) with a read-only UI session minted from the profile, as rpf dev does; OAuth and API-key profiles can't and say so. In Forge an external URL needs the user's approval each time. Local files only (references/<id>/). CLI: rpf refs capture <url>.",
+        "Capture a web page as a reference with the capture browser (its own headless profile and a fresh context per capture: no cookies of the user or the instance): a screenshot per width and mode (prefers-color-scheme), the rendered DOM with scripts removed (dom.html) and the computed styles of landmark elements (styles.json). instance: true captures a page of this workspace's instance (url a path like /esc) with a read-only UI session minted from the profile, as rpf dev does; OAuth and API-key profiles can't and say so. An error page (HTTP 4xx/5xx, or a Page not found or 404 title or heading) fails the capture instead of being saved; a path that looks like a Windows path (Git Bash turned /esc into C:/Program Files/Git/esc) is refused. In Forge an external URL needs the user's approval each time. Local files only (references/<id>/). CLI: rpf refs capture <url>.",
     inputSchema: obj(
         {
             url: {
@@ -2162,6 +2162,11 @@ TOOLS.push({
                 description: 'A wanted id; an existing capture with this id is captured again',
             },
             title: { type: 'string', maxLength: 120 },
+            fullPage: {
+                type: 'boolean',
+                description:
+                    'The whole page, also when it scrolls inside a container (app shells such as /esc). Default: the viewport plus what the document itself scrolls',
+            },
             workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
         },
         ['url']
@@ -2173,7 +2178,15 @@ TOOLS.push({
         const dir = refWorkspace(a.workspace);
         const r = await captureReference(
             dir,
-            { url: String(a.url), widths: a.widths, modes: a.modes, instance: !!a.instance, id: a.id, title: a.title },
+            {
+                url: String(a.url),
+                widths: a.widths,
+                modes: a.modes,
+                instance: !!a.instance,
+                id: a.id,
+                title: a.title,
+                fullPage: !!a.fullPage,
+            },
             { client: a.instance && toolHost.instanceConfigured ? client : null }
         );
         return {
@@ -2244,7 +2257,10 @@ export function compactReport(report: any): any {
         };
     }
     if (Array.isArray(out.serverLog)) {
-        const failed = out.serverLog.filter((e: any) => !(Number(e?.status) >= 200 && Number(e?.status) < 400));
+        // A 200 initialize batch can still carry failed instances (`failed`): those count as failures too.
+        const failed = out.serverLog.filter(
+            (e: any) => !(Number(e?.status) >= 200 && Number(e?.status) < 400) || Number(e?.failed) > 0
+        );
         const kinds: Record<string, number> = {};
         for (const e of out.serverLog) kinds[e?.kind || 'call'] = (kinds[e?.kind || 'call'] || 0) + 1;
         out.serverLog = {
@@ -2270,13 +2286,13 @@ function need(ok: unknown, action: string, what: string): void {
 TOOLS.push({
     name: 'dev_status',
     description:
-        "The workspace's rpf dev server: URL, portal, module generation, compiled components, staged server scripts, problems (compile errors, missing components), proxy and compile timings. Read-only. Start the server with `rpf dev` in the workspace first.",
+        "The workspace's rpf dev server: URL, portal, module generation, compiled components, staged server scripts, problems (compile errors, missing components), proxy and compile timings, and instance.serverScriptPreview: the instance's own answer on whether changed or new server.js files can run staged in the preview (available, code and message when not, the x_312987_portal.dev.server_script_preview property, the production verdict, checkedAt). Check it instead of guessing why a server script didn't run. Read-only. Start the server with `rpf dev` in the workspace first.",
     inputSchema: obj({ workspace: WORKSPACE }, ['workspace']),
     write: false,
     run: async (_c, args) => {
         const s = readDevSession(workspaceDir(String(args.workspace)));
         if (!s) throw new Error(`No rpf dev server runs for ${args.workspace}: start \`rpf dev\` in that workspace`);
-        const status = await devJson(s, '/__rpf/status');
+        const status = await devJson(s, '/__rpf/status?fresh=1');
         return { url: s.url, slug: s.slug, startedAt: s.startedAt, ...status };
     },
 });
@@ -2363,14 +2379,21 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_open',
     description:
-        "Open a route of the workspace's rpf dev page in the controlled browser (read-only) and wait until it's idle (no server call or data request in flight). Returns the URL, title, problems, console errors, and server calls and record watch as counts plus failures (verbose: the full lists). screenshot: true adds a PNG: look at it, since text in the DOM can still be hidden.",
+        'Open a route of the workspace\'s rpf dev page in the controlled browser (read-only) and wait until it\'s idle (no server call or data request in flight). Record and list pages take their URL params in params, e.g. route "case" with params { table: "sn_hr_core_case", sysId: "<sys_id>" }, or route "list" with params { table: "incident" } (a "list?table=incident" suffix works too); never put them into the route. Returns the URL, title, problems (compile errors, missing components, staging notices, and every server run of the page that failed or was skipped, with its message), console errors, and server calls and record watch as counts plus failures (verbose: the full lists). screenshot: true adds a PNG: look at it, since text in the DOM can still be hidden. Dialogs the page opens are answered (Leave site and alert accepted, confirm and prompt cancelled) and logged in dev_inspect console; a page that stops answering fails with a clear error instead of hanging.',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
             route: {
                 type: 'string',
                 maxLength: 300,
-                description: 'Portal-relative route (empty = home), e.g. "opportunities" or "orders/42"',
+                description:
+                    'Portal-relative route, the page id (empty = home), e.g. "opportunities", "kb/article" or "orders/42"; URL params go in params',
+            },
+            params: {
+                type: 'object',
+                additionalProperties: { type: ['string', 'number', 'boolean'] },
+                description:
+                    'URL params of the page: table, sysId, view, query, or any param the page reads. Names are dash-cased into the site URL (sysId / sys_id → sys-id), values encoded.',
             },
             width: { type: 'integer', minimum: 320, maximum: 3840 },
             height: { type: 'integer', minimum: 320, maximum: 2160 },
@@ -2389,6 +2412,7 @@ TOOLS.push({
         const { page } = await devPage(args);
         const opened = await page.open({
             route: args.route || '',
+            params: args.params && typeof args.params === 'object' ? args.params : undefined,
             width: args.width,
             height: args.height,
             theme: args.theme,
@@ -2449,7 +2473,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_screenshot',
     description:
-        'A PNG of the open dev page (viewport, or fullPage). The rpf diagnostics dock is hidden unless withDock. keep: true also saves it as evidence (.forge/compare/shot-…, local) and returns its id for plan_check (a behavior item checked with dev_act, a look item without a reference image).',
+        'A PNG of the open dev page (viewport, or fullPage), with the problems of the page (failed or skipped server runs among them). The rpf diagnostics dock is hidden unless withDock. keep: true also saves it as evidence (.forge/compare/shot-…, local) and returns its id for plan_check (a behavior item checked with dev_act, a look item without a reference image).',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -2467,7 +2491,8 @@ TOOLS.push({
         const evidence = args.keep
             ? keepScreenshot(workspaceDir(String(args.workspace)), png, { url: r.url, title: r.title })
             : undefined;
-        return withImage({ url: r.url, title: r.title, ...(evidence ? { evidence } : {}) }, png);
+        const problems = Array.isArray(r.problems) && r.problems.length ? { problems: r.problems } : {};
+        return withImage({ url: r.url, title: r.title, ...problems, ...(evidence ? { evidence } : {}) }, png);
     },
 });
 
@@ -2514,7 +2539,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_eval',
     description:
-        'Evaluate a JavaScript expression in the open dev page (promises awaited) and return its JSON value, e.g. "window.__RPF_AGENT__.serverLog()" or "document.title". The portal renders inside open shadow roots, so document.querySelector does not reach its elements (walk element.shadowRoot, or use dev_inspect find, which also says whether a match is visible). The page is read-only: instance writes from it are refused by rpf.',
+        'Evaluate a JavaScript expression in the open dev page (promises awaited) and return its JSON value, e.g. "window.__RPF_AGENT__.serverLog()" or "document.title". To go to another page use dev_open (or dev_act on a link), not location changes here; an expression that navigates returns or fails with "the page navigated", then call dev_wait_idle. Calls time out after 30 s instead of hanging. The portal renders inside open shadow roots, so document.querySelector does not reach its elements (walk element.shadowRoot, or use dev_inspect find, which also says whether a match is visible). The page is read-only: instance writes from it are refused by rpf.',
     inputSchema: obj({ workspace: WORKSPACE, expression: { type: 'string', minLength: 1, maxLength: 20000 } }, [
         'workspace',
         'expression',
@@ -2529,7 +2554,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_wait_idle',
     description:
-        'Wait until the open dev page has nothing in flight (server calls, data requests) for quietMs (default 600), up to timeoutMs (default 20000).',
+        'Wait until the open dev page has nothing in flight (server calls, data requests) for quietMs (default 600), up to timeoutMs (default 20000). A page that is still navigating is never idle; one that stops answering is an error, not a hang.',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -2657,7 +2682,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'plan_check',
     description:
-        "Record a parity checklist result in the plan file (.plans/<slug>.md): the item's box is ticked for pass and n/a (unticked for fail) and a `> check:` line under it keeps the status, the evidence and your note. A look item passes only with evidence that exists: a ref_compare compareId (cmp-…), a dev_screenshot kept with keep: true (shot-…) or an image path in the workspace. Behavior items (checked with dev_act) and content items may pass on the note. Returns what still blocks the item's phase: the build doesn't go on to the next phase until its parity items pass (or are n/a). Local only. CLI: rpf plan item <item> <status>.",
+        "Record a parity checklist result in the plan file (.plans/<slug>.md): the item's box is ticked for pass and n/a (unticked for fail) and a `> check:` line under it keeps the status, the evidence and your note. A look or content item passes only with evidence that exists: a ref_compare compareId (cmp-…), a dev_screenshot kept with keep: true (shot-…) or an image path in the workspace. Behavior items (checked with dev_act) may pass on the note. Never tick a parity box by hand: plan_check_file reports a ticked item without a check line, or a pass without the evidence it needs, as an error. Returns what still blocks the item's phase: the build doesn't go on to the next phase until its parity items pass (or are n/a). Local only. CLI: rpf plan item <item> <status>.",
     inputSchema: obj(
         {
             item: {
