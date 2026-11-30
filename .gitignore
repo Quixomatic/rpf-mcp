@@ -1,2 +1,7 @@
-.env
+# Dependencies, builds, local settings
 node_modules/
+dist/
+*.tgz
+*.tsbuildinfo
+.env
+.DS_Store
