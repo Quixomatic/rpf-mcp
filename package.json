@@ -1,6 +1,6 @@
 {
     "name": "@quixomatic/rpf-mcp",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "description": "Forge MCP server: build React Portal portals and components on ServiceNow from Claude Code or Claude Desktop. Also built into the rpf CLI as `rpf mcp`.",
     "keywords": [
         "servicenow",
@@ -56,7 +56,8 @@
         "test:workspace": "bun run test/workspace.ts",
         "auth": "bun run src/auth-cli.ts",
         "test:auth": "bun run test/auth.ts",
-        "test:auth-live": "bun run test/auth-live.ts"
+        "test:auth-live": "bun run test/auth-live.ts",
+        "sync:check": "node scripts/sync-check.mjs"
     },
     "dependencies": {
         "@quixomatic/rpf-core": "workspace:*",
