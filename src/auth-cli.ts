@@ -14,11 +14,11 @@
  * live in forge-core (login.ts), shared with rpforge.
  */
 import { loadConfig, configProblem } from './config.ts';
-import { ForgeError } from '@quixomatic/forge-core/client.ts';
-import { OAuthProvider, describeAuth, loadToken, saveToken } from '@quixomatic/forge-core/auth.ts';
-import { loginWithCode, revoke, whoami } from '@quixomatic/forge-core/login.ts';
+import { ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { OAuthProvider, describeAuth, loadToken, saveToken } from '@quixomatic/rpf-core/auth.ts';
+import { loginWithCode, revoke, whoami } from '@quixomatic/rpf-core/login.ts';
 
-export { authorizeUrl, loginWithCode, waitForCode } from '@quixomatic/forge-core/login.ts';
+export { authorizeUrl, loginWithCode, waitForCode } from '@quixomatic/rpf-core/login.ts';
 
 export async function runAuthCli(argv: string[]): Promise<number> {
     const [cmd = 'status'] = argv;

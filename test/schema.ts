@@ -7,9 +7,9 @@
  *   bun run test:schema
  */
 import Ajv from 'ajv';
-import { TOOLS, compactReport, docHeading, optionWords, rankDocHits } from '../src/tools.ts';
-import { ALWAYS_LOAD_IN_FORGE, serverInstructions } from '../src/server.ts';
-import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
+import { TOOLS, compactReport, docHeading, optionWords, rankDocHits } from '#src/tools.ts';
+import { ALWAYS_LOAD_IN_FORGE, serverInstructions } from '#src/server.ts';
+import { listGuides, readGuide } from '@quixomatic/rpf-core/guides.ts';
 
 let failures = 0;
 function ok(label: string, cond: unknown, detail?: unknown): void {

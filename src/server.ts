@@ -9,15 +9,15 @@ import {
     ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import Ajv from 'ajv';
-import { configProblem, type Config } from '@quixomatic/forge-core/config.ts';
-import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
-import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/forge-core/workspace/remote.ts';
-import { describeAuth } from '@quixomatic/forge-core/auth.ts';
-import { RefError } from '@quixomatic/forge-core/refs/refs.ts';
-import { ParityError } from '@quixomatic/forge-core/plans.ts';
-import { listGuides, readGuide } from '@quixomatic/forge-core/guides.ts';
+import { configProblem, type Config } from '@quixomatic/rpf-core/config.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { knownWorkspaces, remoteWriteWarning } from '@quixomatic/rpf-core/workspace/remote.ts';
+import { describeAuth } from '@quixomatic/rpf-core/auth.ts';
+import { RefError } from '@quixomatic/rpf-core/refs/refs.ts';
+import { ParityError } from '@quixomatic/rpf-core/plans.ts';
+import { listGuides, readGuide } from '@quixomatic/rpf-core/guides.ts';
 import { TOOLS, toolHost } from './tools.ts';
-import { closeAgentBrowsers } from '@quixomatic/forge-core/dev/agent.ts';
+import { closeAgentBrowsers } from '@quixomatic/rpf-core/dev/agent.ts';
 import { designThemePrompt } from './themes.ts';
 
 /**

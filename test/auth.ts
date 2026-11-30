@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
-import { configProblem, type AuthMode, type Config } from '../src/config.ts';
-import { base64url, loadToken } from '@quixomatic/forge-core/auth.ts';
-import { loginWithCode } from '../src/auth-cli.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { configProblem, type AuthMode, type Config } from '#src/config.ts';
+import { base64url, loadToken } from '@quixomatic/rpf-core/auth.ts';
+import { loginWithCode } from '#src/auth-cli.ts';
 
 let failures = 0;
 function ok(label: string, cond: unknown, detail?: unknown): void {

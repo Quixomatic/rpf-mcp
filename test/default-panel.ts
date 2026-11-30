@@ -5,7 +5,7 @@
  * Run: bun run test/default-panel.ts
  */
 import Ajv from 'ajv';
-import { TOOLS } from '../src/tools.ts';
+import { TOOLS } from '#src/tools.ts';
 
 const ajv = new Ajv({ strict: false, allErrors: true });
 let failed = 0;

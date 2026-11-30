@@ -18,8 +18,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../src/config.ts';
-import { ForgeClient } from '@quixomatic/forge-core/client.ts';
+import { loadConfig } from '#src/config.ts';
+import { ForgeClient } from '@quixomatic/rpf-core/client.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SLUG = 'forge-test';

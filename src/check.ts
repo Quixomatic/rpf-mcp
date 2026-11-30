@@ -4,8 +4,8 @@
  * Prints the auth mode (never the credentials), the Forge status and the signed-in user's capabilities.
  */
 import { loadConfig, configProblem } from './config.ts';
-import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
-import { describeAuth } from '@quixomatic/forge-core/auth.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { describeAuth } from '@quixomatic/rpf-core/auth.ts';
 
 const config = loadConfig();
 const problem = configProblem(config);

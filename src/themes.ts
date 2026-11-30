@@ -10,7 +10,7 @@ export {
     contrastSummary,
     type ThemeTokens,
     type ColorFrom,
-} from '@quixomatic/forge-core/color/theme.ts';
+} from '@quixomatic/rpf-core/color/theme.ts';
 
 /** The design_theme prompt: how Claude should design a theme and create it with Forge. */
 export function designThemePrompt(brief: string, base?: string): string {

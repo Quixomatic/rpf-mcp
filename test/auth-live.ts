@@ -16,11 +16,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { loadConfig, configProblem, type AuthMode, type Config } from '../src/config.ts';
-import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
-import { describeAuth } from '@quixomatic/forge-core/auth.ts';
-import { pull } from '@quixomatic/forge-core/workspace/pull.ts';
-import { status } from '@quixomatic/forge-core/workspace/status.ts';
+import { loadConfig, configProblem, type AuthMode, type Config } from '#src/config.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { describeAuth } from '@quixomatic/rpf-core/auth.ts';
+import { pull } from '@quixomatic/rpf-core/workspace/pull.ts';
+import { status } from '@quixomatic/rpf-core/workspace/status.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def = '') => {

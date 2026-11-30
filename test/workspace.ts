@@ -28,17 +28,17 @@
  */
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadConfig } from '../src/config.ts';
-import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
-import { pull } from '@quixomatic/forge-core/workspace/pull.ts';
-import { status } from '@quixomatic/forge-core/workspace/status.ts';
-import { push } from '@quixomatic/forge-core/workspace/push.ts';
-import { check, lintText } from '@quixomatic/forge-core/workspace/check.ts';
-import { rename } from '@quixomatic/forge-core/workspace/rename.ts';
-import { resolveEntries } from '@quixomatic/forge-core/workspace/resolve.ts';
-import { remoteWriteWarning } from '@quixomatic/forge-core/workspace/remote.ts';
-import { formatFile, importPortal, writeText } from '@quixomatic/forge-core/workspace/layout.ts';
-import { headerOf, writePortal } from '@quixomatic/forge-core/workspace/units.ts';
+import { loadConfig } from '#src/config.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { pull } from '@quixomatic/rpf-core/workspace/pull.ts';
+import { status } from '@quixomatic/rpf-core/workspace/status.ts';
+import { push } from '@quixomatic/rpf-core/workspace/push.ts';
+import { check, lintText } from '@quixomatic/rpf-core/workspace/check.ts';
+import { rename } from '@quixomatic/rpf-core/workspace/rename.ts';
+import { resolveEntries } from '@quixomatic/rpf-core/workspace/resolve.ts';
+import { remoteWriteWarning } from '@quixomatic/rpf-core/workspace/remote.ts';
+import { formatFile, importPortal, writeText } from '@quixomatic/rpf-core/workspace/layout.ts';
+import { headerOf, writePortal } from '@quixomatic/rpf-core/workspace/units.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def = '') => {

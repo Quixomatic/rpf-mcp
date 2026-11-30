@@ -18,15 +18,15 @@
  * <ws> is a folder name under apps/ or a path. Output is the tool's JSON (--compact for one line). Exit code 1
  * when the result is an error, a refusal, a check that isn't ok, or a status with conflicts.
  */
-import { loadConfig, configProblem } from '../config.ts';
-import { ForgeClient, ForgeError } from '@quixomatic/forge-core/client.ts';
-import { pull } from '@quixomatic/forge-core/workspace/pull.ts';
-import { status } from '@quixomatic/forge-core/workspace/status.ts';
-import { diff } from '@quixomatic/forge-core/workspace/diff.ts';
-import { resolveEntries } from '@quixomatic/forge-core/workspace/resolve.ts';
-import { push } from '@quixomatic/forge-core/workspace/push.ts';
-import { check } from '@quixomatic/forge-core/workspace/check.ts';
-import { rename } from '@quixomatic/forge-core/workspace/rename.ts';
+import { loadConfig, configProblem } from '#src/config.ts';
+import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
+import { pull } from '@quixomatic/rpf-core/workspace/pull.ts';
+import { status } from '@quixomatic/rpf-core/workspace/status.ts';
+import { diff } from '@quixomatic/rpf-core/workspace/diff.ts';
+import { resolveEntries } from '@quixomatic/rpf-core/workspace/resolve.ts';
+import { push } from '@quixomatic/rpf-core/workspace/push.ts';
+import { check } from '@quixomatic/rpf-core/workspace/check.ts';
+import { rename } from '@quixomatic/rpf-core/workspace/rename.ts';
 
 const argv = process.argv.slice(2);
 /** Flags that take a value (--update-set does for pull; for check it's a switch). */

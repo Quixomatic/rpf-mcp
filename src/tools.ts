@@ -1,24 +1,24 @@
-import type { ForgeClient } from '@quixomatic/forge-core/client.ts';
+import type { ForgeClient } from '@quixomatic/rpf-core/client.ts';
 import {
     COMPONENT_KEY_RE,
     COMPONENT_KINDS,
     COMPONENT_NAMESPACE_RE,
-} from '@quixomatic/forge-core/create/component-id.ts';
-import { pull as workspacePull } from '@quixomatic/forge-core/workspace/pull.ts';
-import { status as workspaceStatus } from '@quixomatic/forge-core/workspace/status.ts';
-import { diff as workspaceDiff } from '@quixomatic/forge-core/workspace/diff.ts';
-import { resolveEntries as workspaceResolve } from '@quixomatic/forge-core/workspace/resolve.ts';
-import { push as workspacePush } from '@quixomatic/forge-core/workspace/push.ts';
-import { check as workspaceCheck } from '@quixomatic/forge-core/workspace/check.ts';
-import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rename.ts';
-import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
-import { agentPage, devJson, devSend, imageEncoderPage, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
+} from '@quixomatic/rpf-core/create/component-id.ts';
+import { pull as workspacePull } from '@quixomatic/rpf-core/workspace/pull.ts';
+import { status as workspaceStatus } from '@quixomatic/rpf-core/workspace/status.ts';
+import { diff as workspaceDiff } from '@quixomatic/rpf-core/workspace/diff.ts';
+import { resolveEntries as workspaceResolve } from '@quixomatic/rpf-core/workspace/resolve.ts';
+import { push as workspacePush } from '@quixomatic/rpf-core/workspace/push.ts';
+import { check as workspaceCheck } from '@quixomatic/rpf-core/workspace/check.ts';
+import { rename as workspaceRename } from '@quixomatic/rpf-core/workspace/rename.ts';
+import { workspaceDir } from '@quixomatic/rpf-core/workspace/status.ts';
+import { agentPage, devJson, devSend, imageEncoderPage, readDevSession } from '@quixomatic/rpf-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
-import { findWorkspace } from '@quixomatic/forge-core/profiles/profiles.ts';
-import { ORIENT_TOPICS, orient, renderOrientation } from '@quixomatic/forge-core/orient.ts';
-import { findExample, listExamples, readExampleFile } from '@quixomatic/forge-core/examples.ts';
+import { findWorkspace } from '@quixomatic/rpf-core/profiles/profiles.ts';
+import { ORIENT_TOPICS, orient, renderOrientation } from '@quixomatic/rpf-core/orient.ts';
+import { findExample, listExamples, readExampleFile } from '@quixomatic/rpf-core/examples.ts';
 import {
     dataGraphql,
     dataQuery,
@@ -30,11 +30,11 @@ import {
     lookupApi,
     showExample,
     whereUsed,
-} from '@quixomatic/forge-core/discover/data.ts';
-import { findPatterns } from '@quixomatic/forge-core/discover/patterns.ts';
-import { checkPlanFile } from '@quixomatic/forge-core/plans-check.ts';
-import { PLAN_FORMAT } from '@quixomatic/forge-core/plans.ts';
-import { searchCatalogLive } from '@quixomatic/forge-core/discover/catalog.ts';
+} from '@quixomatic/rpf-core/discover/data.ts';
+import { findPatterns } from '@quixomatic/rpf-core/discover/patterns.ts';
+import { checkPlanFile } from '@quixomatic/rpf-core/plans-check.ts';
+import { PLAN_FORMAT } from '@quixomatic/rpf-core/plans.ts';
+import { searchCatalogLive } from '@quixomatic/rpf-core/discover/catalog.ts';
 import {
     REF_LICENSES,
     RefError,
@@ -43,35 +43,35 @@ import {
     listRefs,
     readRefFile,
     viewRef,
-} from '@quixomatic/forge-core/refs/refs.ts';
-import { captureReference } from '@quixomatic/forge-core/refs/capture.ts';
-import { COMPARE_KINDS, compactResult, compareReference } from '@quixomatic/forge-core/compare/compare.ts';
-import { evidenceFile, keepScreenshot, listEvidence } from '@quixomatic/forge-core/compare/evidence.ts';
+} from '@quixomatic/rpf-core/refs/refs.ts';
+import { captureReference } from '@quixomatic/rpf-core/refs/capture.ts';
+import { COMPARE_KINDS, compactResult, compareReference } from '@quixomatic/rpf-core/compare/compare.ts';
+import { evidenceFile, keepScreenshot, listEvidence } from '@quixomatic/rpf-core/compare/evidence.ts';
 import {
     MODEL_IMAGE_MAX_WIDTH,
     modelImage,
     modelImageFormat,
     modelImageMaxWidth,
     pageImageEncoder,
-} from '@quixomatic/forge-core/compare/model-image.ts';
-import { referenceFacts } from '@quixomatic/forge-core/compare/source.ts';
-import { checkPlanItem } from '@quixomatic/forge-core/plans-parity.ts';
-import { annotationPayload } from '@quixomatic/forge-core/annotations/annotation.ts';
+} from '@quixomatic/rpf-core/compare/model-image.ts';
+import { referenceFacts } from '@quixomatic/rpf-core/compare/source.ts';
+import { checkPlanItem } from '@quixomatic/rpf-core/plans-parity.ts';
+import { annotationPayload } from '@quixomatic/rpf-core/annotations/annotation.ts';
 import {
     annotationFile,
     annotationShotPath,
     listAnnotations,
     readAnnotation,
-} from '@quixomatic/forge-core/annotations/store.ts';
-import { takeAnnotationShot } from '@quixomatic/forge-core/annotations/shot.ts';
-import { reuseReport } from '@quixomatic/forge-core/reuse.ts';
+} from '@quixomatic/rpf-core/annotations/store.ts';
+import { takeAnnotationShot } from '@quixomatic/rpf-core/annotations/shot.ts';
+import { reuseReport } from '@quixomatic/rpf-core/reuse.ts';
 import {
     KINDS,
     resolveNewComponentId,
     scaffoldComponent,
     workspaceAppScope,
     workspaceReactPortal,
-} from '@quixomatic/forge-core/create/scaffold.ts';
+} from '@quixomatic/rpf-core/create/scaffold.ts';
 
 /**
  * Facts about the process the tools run in, set by the server at start (server.ts): rpf's version for the
