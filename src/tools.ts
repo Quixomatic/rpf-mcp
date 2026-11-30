@@ -1,9 +1,5 @@
 import type { ForgeClient } from '@quixomatic/rpf-core/client.ts';
-import {
-    COMPONENT_KEY_RE,
-    COMPONENT_KINDS,
-    COMPONENT_NAMESPACE_RE,
-} from '@quixomatic/rpf-core/create/component-id.ts';
+import { COMPONENT_KEY_RE, COMPONENT_KINDS, COMPONENT_NAMESPACE_RE } from '@quixomatic/rpf-core/create/component-id.ts';
 import { pull as workspacePull } from '@quixomatic/rpf-core/workspace/pull.ts';
 import { status as workspaceStatus } from '@quixomatic/rpf-core/workspace/status.ts';
 import { diff as workspaceDiff } from '@quixomatic/rpf-core/workspace/diff.ts';
