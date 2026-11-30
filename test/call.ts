@@ -2,7 +2,7 @@
 /**
  * One-off MCP tool call over stdio, exactly as an MCP client makes it (dev helper):
  *   bun run test/call.ts <tool> '<json args>' [maxChars]
- * Uses the same configuration as the server (env, then packages/forge-mcp/.env).
+ * Uses the same configuration as the server (env, then the env file: config.ts).
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';

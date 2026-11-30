@@ -24,7 +24,7 @@ import { designThemePrompt } from './themes.ts';
  * Forge MCP server (stdio). Exposes the Forge tools to Claude Code / Claude Desktop and runs them against the
  * instance's Forge API as the configured user. Logs go to stderr only (stdout is the MCP channel).
  *
- * Started by forge-mcp's own entry (index.ts: settings from env + packages/forge-mcp/.env) and by `rpforge mcp`
+ * Started by forge-mcp's own entry (index.ts: settings from env + its env file, see config.ts) and by `rpforge mcp`
  * (settings from a profile): both hand over a finished Config.
  */
 

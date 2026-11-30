@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * forge-mcp's entry: `forge-mcp` starts the MCP server (stdio) with settings from the environment and
- * packages/forge-mcp/.env; `forge-mcp auth <login|status|logout>` runs the sign-in CLI (auth-cli.ts) instead.
+ * FORGE_ENV_FILE or .forge-mcp.env in the project folder; `forge-mcp auth <login|status|logout>` runs the sign-in CLI (auth-cli.ts) instead.
  */
 import { loadConfig } from './config.ts';
 

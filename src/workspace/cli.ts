@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Forge workspaces from a terminal or CI: the same functions as the MCP's workspace_* tools, same settings
- * (RP_INSTANCE, FORGE_AUTH and its sign-in settings, packages/forge-mcp/.env; see the README).
+ * (RP_INSTANCE, FORGE_AUTH and its sign-in settings, or the env file in config.ts; see the README).
  *
  *   bun run packages/forge-mcp/src/workspace/cli.ts <command> <workspace|portal> [options]
  *

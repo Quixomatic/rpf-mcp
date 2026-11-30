@@ -7,7 +7,7 @@
  *   bun run test/auth-live.ts [--portal saleswon] [--set "SalesWon portal (React Portal)"] [--kinds basic,session,…]
  *
  * Kinds:
- * - basic: RP_USER / RP_PASSWORD from the environment or packages/forge-mcp/.env;
+ * - basic: RP_USER / RP_PASSWORD from the environment or the env file (config.ts);
  * - session: a browser-style session made for the test (form sign-in at /login.do with the same user, then
  *   the page's g_ck), sent as RP_COOKIE + RP_USER_TOKEN would be;
  * - each further kind whose settings are present (RP_OAUTH_*, RP_TOKEN, RP_API_KEY, RP_CLIENT_CERT), as set in
