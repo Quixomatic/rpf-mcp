@@ -1,13 +1,48 @@
 {
-    "name": "@quixomatic/forge-mcp",
-    "version": "0.3.0",
-    "private": true,
-    "description": "Forge MCP: build React Portal portals and components from Claude Code / Claude Desktop through the instance's Forge API",
-    "type": "module",
+    "name": "@quixomatic/rpf-mcp",
+    "version": "0.1.0",
+    "description": "Forge MCP server: build React Portal portals and components on ServiceNow from Claude Code or Claude Desktop. Also built into the rpf CLI as `rpf mcp`.",
+    "keywords": [
+        "servicenow",
+        "react-portal",
+        "mcp",
+        "claude"
+    ],
     "license": "MIT",
-    "bin": {
-        "forge-mcp": "src/index.ts"
+    "author": "TurboForge LLC",
+    "homepage": "https://github.com/Quixomatic/rpf-mcp#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/Quixomatic/rpf-mcp.git"
     },
+    "bugs": {
+        "url": "https://github.com/Quixomatic/rpf-mcp/issues"
+    },
+    "type": "module",
+    "publishConfig": {
+        "access": "public",
+        "provenance": true
+    },
+    "engines": {
+        "node": ">=24"
+    },
+    "bin": {
+        "rpf-mcp": "src/index.ts"
+    },
+    "exports": {
+        ".": "./src/server.ts",
+        "./*": "./src/*"
+    },
+    "imports": {
+        "#src/*": "./src/*"
+    },
+    "files": [
+        "src",
+        "assets",
+        "LICENSE",
+        "README.md",
+        "CHANGELOG.md"
+    ],
     "scripts": {
         "start": "bun run src/index.ts",
         "check": "bun run src/check.ts",
@@ -23,6 +58,7 @@
         "test:auth-live": "bun run test/auth-live.ts"
     },
     "dependencies": {
+        "@quixomatic/rpf-core": "workspace:*",
         "@modelcontextprotocol/sdk": "1.32.2",
         "ajv": "8.17.1"
     },
