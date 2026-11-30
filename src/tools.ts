@@ -12,7 +12,7 @@ import { push as workspacePush } from '@quixomatic/forge-core/workspace/push.ts'
 import { check as workspaceCheck } from '@quixomatic/forge-core/workspace/check.ts';
 import { rename as workspaceRename } from '@quixomatic/forge-core/workspace/rename.ts';
 import { workspaceDir } from '@quixomatic/forge-core/workspace/status.ts';
-import { agentPage, devJson, devSend, openedAgentPage, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
+import { agentPage, devJson, devSend, imageEncoderPage, readDevSession } from '@quixomatic/forge-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
@@ -56,6 +56,14 @@ import {
 } from '@quixomatic/forge-core/compare/model-image.ts';
 import { referenceFacts } from '@quixomatic/forge-core/compare/source.ts';
 import { checkPlanItem } from '@quixomatic/forge-core/plans-parity.ts';
+import { annotationPayload } from '@quixomatic/forge-core/annotations/annotation.ts';
+import {
+    annotationFile,
+    annotationShotPath,
+    listAnnotations,
+    readAnnotation,
+} from '@quixomatic/forge-core/annotations/store.ts';
+import { takeAnnotationShot } from '@quixomatic/forge-core/annotations/shot.ts';
 import { reuseReport } from '@quixomatic/forge-core/reuse.ts';
 import {
     KINDS,
@@ -2129,8 +2137,9 @@ TOOLS.push({
     run: async (_c, a) => {
         const dir = refWorkspace(a.workspace);
         const v = viewRef(dir, String(a.id), a.file ? String(a.file) : undefined);
-        // WebP needs a canvas: an agent browser page already open in this server, never a new browser for this.
-        const page = await openedAgentPage(dir).catch(() => null);
+        // WebP needs a canvas: an open agent page, else a blank page in a browser already at hand (Forge's attached
+        // agent browser); never a new browser for this.
+        const page = await imageEncoderPage(dir, process.env.FORGE_DEV_ATTACH || undefined).catch(() => null);
         return withModelImage(
             {
                 id: v.id,
@@ -2717,7 +2726,9 @@ TOOLS.push({
         const out = compactResult(r);
         // composite.png on disk stays full size (the Compare tab and plan_check evidence); the model gets a copy.
         const png = evidenceFile(dir, r.id, 'composite.png');
-        const page = png ? await openedAgentPage(dir).catch(() => null) : null;
+        const page = png
+            ? await imageEncoderPage(dir, process.env.FORGE_DEV_ATTACH || undefined).catch(() => null)
+            : null;
         return png ? withModelImage(out, { data: png, mimeType: 'image/png' }, a, page) : out;
     },
 });
@@ -2821,4 +2832,84 @@ TOOLS.push({
     write: false,
     offline: true,
     run: async (_c, a) => ({ results: listEvidence(refWorkspace(a.workspace), { ref: a.ref, limit: 50 }) }),
+});
+
+/* ---------------- Preview annotations (.plans/forge-portal-builder.md §7.6) ---------------- */
+
+/** The workspace annotations live in (an annotation is local, like a reference). */
+function annotationWorkspace(arg: unknown): string {
+    const dir = knowledgeWorkspace(arg);
+    if (!dir) throw new Error('Annotations live in a workspace: pass workspace, or run in one');
+    return dir;
+}
+
+const ANNOTATION_ID_ARG: Schema = {
+    type: 'string',
+    pattern: '^ann-[0-9]{14}-[0-9a-f]{6}$',
+    description: 'The annotation id (ann-…), as annotation_list or the chat message names it',
+};
+
+TOOLS.push({
+    name: 'annotation_list',
+    description:
+        "The workspace's preview annotations (.forge/annotations/), newest first: id, when, route, the comment, how many elements and regions were picked, the components under them, the viewport and the screenshot path. An annotation is the user pointing at something in the running portal (Forge's Preview \"Point at it\", or the Annotate button of rpf dev's dock) and saying what to change. Read one with annotation_read. Read-only, local. CLI: rpf annotations.",
+    inputSchema: obj({
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'The most to list (default 20)' },
+        workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+    }),
+    write: false,
+    offline: true,
+    run: async (_c, a) => ({ annotations: listAnnotations(annotationWorkspace(a.workspace), a.limit || 20) }),
+});
+
+TOOLS.push({
+    name: 'annotation_read',
+    description:
+        'One preview annotation: the record the agent reads (page, route, viewport, the comment, and per picked element its selector, the component and placement that rendered it with region and scope, the blocks around it, its files in the workspace, HTML and computed styles; per dragged region what it covers) and the screenshot of the spot (sent at most ' +
+        MODEL_IMAGE_MAX_WIDTH +
+        ' px wide unless fullResolution or maxWidth). An annotation saved without a screenshot (rpf dev without Forge) gets one now: its page is opened read-only in a page of the agent browser (key "annotate") at its route and viewport and the spot is cropped (needs the dev server; screenshot: false skips it). Selectors work with dev_inspect find. CLI: rpf annotations show <id>.',
+    inputSchema: obj(
+        {
+            id: ANNOTATION_ID_ARG,
+            screenshot: { type: 'boolean', description: 'Include the screenshot (default true)' },
+            ...IMAGE_ARGS,
+            workspace: { ...WORKSPACE, description: 'The workspace (default: the folder the server runs in)' },
+        },
+        ['id']
+    ),
+    write: false,
+    localWrite: true,
+    offline: true,
+    run: async (_c, a) => {
+        const dir = annotationWorkspace(a.workspace);
+        const id = String(a.id);
+        let ann = readAnnotation(dir, id);
+        if (!ann) throw new Error(`No annotation ${id} (annotation_list lists them)`);
+        let shotError = '';
+        if (a.screenshot !== false && !annotationFile(dir, id, 'shot.png'))
+            try {
+                const r = await takeAnnotationShot(dir, id, {
+                    browser: {
+                        headless: process.env.FORGE_DEV_HEADLESS === '1',
+                        attach: process.env.FORGE_DEV_ATTACH || undefined,
+                        pageKey: 'annotate',
+                    },
+                });
+                if (r) ann = readAnnotation(dir, id) || ann;
+                else shotError = 'nothing picked is on screen at that route and viewport';
+            } catch (e: any) {
+                shotError = String(e?.message || e);
+            }
+        const file = ann.screenshot?.file;
+        const data: Record<string, unknown> = {
+            id,
+            record: annotationPayload(ann, file ? { path: annotationShotPath(id, file) } : {}),
+            ...(shotError ? { screenshotError: shotError } : {}),
+        };
+        const png = a.screenshot === false ? null : annotationFile(dir, id, 'shot.png');
+        if (!png) return data;
+        // WebP needs a canvas: an open agent page, else a blank page in a browser already at hand.
+        const page = await imageEncoderPage(dir, process.env.FORGE_DEV_ATTACH || undefined).catch(() => null);
+        return withModelImage(data, { data: png, mimeType: 'image/png' }, a, page);
+    },
 });
