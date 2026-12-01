@@ -3,13 +3,13 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## Unreleased
+## 1.0.1 (unreleased)
 
 - `auth login` (FORGE_AUTH=oauth-code) checks the instance for the OAuth client first (rpf-core): an instance without
   React Portal's client stops with `oauth_client_missing` and a clear message instead of opening the browser on an
   error page. README: React Portal sign-in with `rpf auth add <url> --oauth --login`, and the fixed redirect.
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-11-30)
 
 - First release as its own repository, split out of the React Portal tooling with its history. Earlier changes are in
   the history of this repository and in [rpf's changelog](https://github.com/Quixomatic/rpf-cli/blob/main/CHANGELOG.md).
