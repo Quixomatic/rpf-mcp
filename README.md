@@ -31,8 +31,7 @@ npm on its own; this repository is its source, and a checkout can also run it di
 
 ```sh
 npm i -g @quixomatic/rpf
-rpf auth add dev --instance acme-dev --kind oauth-code
-rpf auth login dev
+rpf auth add https://acme-dev.service-now.com --oauth --login   # React Portal sign-in (the built-in client)
 
 claude mcp add forge -- rpf mcp --profile dev
 ```
@@ -135,7 +134,11 @@ Every sign-in kind resolves to a real ServiceNow user, and Forge applies that us
 
 The **Forge MCP** OAuth client that React Portal installs is public, with PKCE always on, so it covers `oauth-code`
 only. `oauth-password` and `oauth-client` need a confidential client an admin creates; set its ID and secret in
-`RP_OAUTH_CLIENT_ID` / `RP_OAUTH_CLIENT_SECRET`. OAuth tokens are refreshed a minute before expiry and once more after
+`RP_OAUTH_CLIENT_ID` / `RP_OAUTH_CLIENT_SECRET`. Its redirect is registered as exactly
+`http://localhost:8765/callback`, so a custom `RP_OAUTH_REDIRECT_URI` needs a client of your own. `auth login` first
+asks the instance (anonymously) whether it has the client: an instance without React Portal, or with a release from
+before the client, stops with `oauth_client_missing` ("This instance doesn't have React Portal's sign-in client…")
+instead of opening the browser on an error page. OAuth tokens are refreshed a minute before expiry and once more after
 a 401; they are never logged.
 
 Errors name the kind: `unauthenticated` (401), `forbidden` (403: a user without a Studio role, or a token scope or
