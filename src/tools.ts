@@ -2,6 +2,7 @@ import type { ForgeClient } from '@quixomatic/rpf-core/client.ts';
 import { COMPONENT_KEY_RE, COMPONENT_KINDS, COMPONENT_NAMESPACE_RE } from '@quixomatic/rpf-core/create/component-id.ts';
 import { pull as workspacePull } from '@quixomatic/rpf-core/workspace/pull.ts';
 import { status as workspaceStatus } from '@quixomatic/rpf-core/workspace/status.ts';
+import { behind as workspaceBehind } from '@quixomatic/rpf-core/workspace/behind.ts';
 import { diff as workspaceDiff } from '@quixomatic/rpf-core/workspace/diff.ts';
 import { resolveEntries as workspaceResolve } from '@quixomatic/rpf-core/workspace/resolve.ts';
 import { push as workspacePush } from '@quixomatic/rpf-core/workspace/push.ts';
@@ -1357,7 +1358,7 @@ TOOLS.push({
     name: 'workspace_pull',
     description:
         'Component workspaces: give app + components (and no portal) to pull components of one scoped application into a component-only workspace (components/@<ns>/<key>/ only, no portal.mjs; status / check / push work the same and push into that app and update set; a new component is just a new folder with component.json + main.tsx; rpf dev shows the component stage, see dev_stage); in such a folder, workspace_pull with only workspace-level arguments re-syncs every tracked component. Portals: ' +
-        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved).',
+        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved). This re-pull is how a workspace catches up when the portal changed on the instance since its base (someone else, another agent, a seed): workspace_behind says whether it is behind; check: true shows what the re-pull would take and the conflicts it would leave, writing nothing.',
     inputSchema: obj(
         {
             portal: PORTAL,
@@ -1413,6 +1414,16 @@ TOOLS.push({
                 type: 'boolean',
                 description: 'Resync: leave records and files removed locally removed (default: restore them)',
             },
+            check: {
+                type: 'boolean',
+                description:
+                    'An existing workspace (out, name, or the portal slug folder): a dry run of the re-pull. Returns take (instance changes it takes, who and when), conflicts (changed on both sides: left local for workspace_resolve), restore and keptLocal; writes nothing',
+            },
+            git: {
+                type: 'boolean',
+                description:
+                    "An existing workspace (out or name): fast-forward its git branch from the upstream (git pull --ff-only: teammates' commits) instead of pulling the instance. Refused when the branch diverged (rebase or merge with git). When workspace_behind shows both git and the instance behind, pull git first, then the instance, then push",
+            },
         },
         []
     ),
@@ -1443,6 +1454,15 @@ TOOLS.push({
     inputSchema: obj({ workspace: WORKSPACE }, ['workspace']),
     write: false,
     run: (client, args) => workspaceStatus(client, args),
+});
+
+TOOLS.push({
+    name: 'workspace_behind',
+    description:
+        'Is a local workspace behind its instance? The cheap check to run before editing or pushing a workspace someone else may have changed on the instance (a teammate, another agent, a seed): one metadata read (no file content), compared with the base in forge.workspace.json. Also git: the workspace git branch against its upstream after a fetch (behind / ahead commits, incoming files; nothing when there is no remote). Returns behind (records the instance changed since the base: changed / new / deleted, who and when), ahead (records changed locally), collisions (changed on both sides: a re-pull leaves them as conflicts) and next. When behind > 0: workspace_pull { check: true } to see the re-pull, then workspace_pull to take the changes before you edit those records. Compiles never count; the re-pull plan is the exact list. Read-only.',
+    inputSchema: obj({ workspace: WORKSPACE }, ['workspace']),
+    write: false,
+    run: (client, args) => workspaceBehind(client, args),
 });
 
 TOOLS.push({

@@ -340,6 +340,28 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
     rmSync(ws, { recursive: true, force: true });
 }
 
+// The re-pull (.plans/forge-repull.md): the cheap behind check and the pull's dry run.
+{
+    const tb = TOOLS.find((x) => x.name === 'workspace_behind');
+    ok(
+        'workspace_behind: read-only, needs the workspace',
+        !!tb && !tb.write && !tb.localWrite && ((tb.inputSchema as any).required || []).includes('workspace'),
+        tb && tb.inputSchema
+    );
+    const tp: any = TOOLS.find((x) => x.name === 'workspace_pull');
+    ok('workspace_pull has check (the dry run)', tp?.inputSchema?.properties?.check?.type === 'boolean');
+    ok('workspace_pull has git (the git upstream)', tp?.inputSchema?.properties?.git?.type === 'boolean');
+    ok('workspace_behind names the git upstream', /git branch against its upstream/.test(tb?.description || ''));
+    let err = '';
+    try {
+        await tb!.run(null as any, { workspace: 'C:/no-such-rpf-workspace-folder' });
+    } catch (e: any) {
+        err = String(e.message);
+    }
+    ok('workspace_behind outside a workspace says pull first', /workspace_pull first/.test(err), err);
+    ok('the instructions name workspace_behind', /workspace_behind/.test(serverInstructions(false)));
+}
+
 const guides = listGuides();
 ok(
     'the guides are there for the MCP resources (2 skills, SKILL.md each)',

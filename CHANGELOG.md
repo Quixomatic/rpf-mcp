@@ -3,6 +3,13 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.2 (unreleased)
+
+- `workspace_behind`: is a workspace behind its instance (one metadata read: changed records, who and when, collisions
+  with local edits) and its git upstream (after a fetch)? `workspace_pull` takes `check: true` (the re-pull's dry run,
+  nothing written) and `git: true` (fast-forward the workspace's git branch). The instructions tell agents to check
+  before editing an existing workspace and to pull git first, then the instance.
+
 ## 1.0.1 (2026-12-01)
 
 - `auth login` (FORGE_AUTH=oauth-code) checks the instance for the OAuth client first (rpf-core): an instance without
