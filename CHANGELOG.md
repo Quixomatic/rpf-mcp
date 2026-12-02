@@ -3,7 +3,7 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## 1.0.2 (unreleased)
+## 1.0.2 (2026-12-02)
 
 - `workspace_behind`: is a workspace behind its instance (one metadata read: changed records, who and when, collisions
   with local edits) and its git upstream (after a fetch)? `workspace_pull` takes `check: true` (the re-pull's dry run,
