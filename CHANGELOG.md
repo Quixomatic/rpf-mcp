@@ -5,6 +5,10 @@ every release round gives all of them the same version.
 
 ## 1.0.3 (unreleased)
 
+- `test/cleanup-forge-f-test.js` deletes the portal's view rules from `x_312987_portal_view_config` (React Portal
+  1.85+, where only view rules carry `portal`) and finds their criteria links by `owner_table` =
+  `x_312987_portal_view_config`.
+
 - `test/cleanup-forge-f-test.js` (the forge-f-test acceptance cleanup) deletes the portal's user criteria links from
   `x_312987_portal_criteria_link` (React Portal 1.80+), found through their owners by `owner_table` + `owner` and
   re-checked in code, instead of the 14 legacy m2m tables React Portal 1.81 dropped.

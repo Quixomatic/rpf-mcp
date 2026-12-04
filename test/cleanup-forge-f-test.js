@@ -54,7 +54,8 @@
         { table: 'menu_item', path: 'menu.portal' },
         { table: 'menu', path: 'portal' },
         { table: 'panel', path: 'portal' },
-        { table: 'view_rule', path: 'portal' },
+        // View rules: rows of x_312987_portal_view_config (React Portal 1.85+; only view rules carry `portal`).
+        { table: 'view_config', path: 'portal' },
         { table: 'page', path: 'portal' },
         { table: 'release_entry', path: 'release.portal' },
         { table: 'release', path: 'portal' },
@@ -96,7 +97,7 @@
     var owners = {};
     owners[P + 'portal'] = [PID];
     for (var f = 0; f < found.length; f++) owners[found[f].table] = found[f].ids;
-    var linkTables = ['portal', 'page', 'panel', 'page_variant', 'placement', 'menu_item', 'view_rule'];
+    var linkTables = ['portal', 'page', 'panel', 'page_variant', 'placement', 'menu_item', 'view_config'];
     var linkIds = [];
     for (var lt = 0; lt < linkTables.length; lt++) {
         var ownerTable = P + linkTables[lt];
