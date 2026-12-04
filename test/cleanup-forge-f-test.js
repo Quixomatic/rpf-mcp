@@ -46,21 +46,9 @@
         fail('the portal is a template: refusing');
 
     // 2. What to delete, children before parents. path: the dot-walk from the row to its portal sys_id.
+    // User criteria links (React Portal 1.80+: one table, x_312987_portal_criteria_link) name their owner by
+    // owner_table + owner, so they are found through the owners below (step 2b) and deleted first.
     var plan = [
-        { table: 'portal_uc', path: 'portal' },
-        { table: 'portal_uc_no', path: 'portal' },
-        { table: 'page_uc', path: 'page.portal' },
-        { table: 'page_uc_no', path: 'page.portal' },
-        { table: 'panel_uc', path: 'panel.portal' },
-        { table: 'panel_uc_no', path: 'panel.portal' },
-        { table: 'variant_uc', path: 'variant.portal' },
-        { table: 'variant_uc_no', path: 'variant.portal' },
-        { table: 'placement_uc', path: 'placement.portal' },
-        { table: 'placement_uc_no', path: 'placement.portal' },
-        { table: 'item_uc', path: 'menu_item.menu.portal' },
-        { table: 'item_uc_no', path: 'menu_item.menu.portal' },
-        { table: 'vrule_uc', path: 'rule.portal' },
-        { table: 'vrule_uc_no', path: 'rule.portal' },
         { table: 'placement', path: 'portal' },
         { table: 'page_variant', path: 'portal' },
         { table: 'menu_item', path: 'menu.portal' },
@@ -98,6 +86,39 @@
         total += ids.length;
         found.push({ table: name, ids: ids });
     }
+    // 2b. The criteria links of the portal and of every owner found above (portal, pages, panels, variants,
+    // placements, menu items, view rules), by owner_table + owner, re-checked in code.
+    var LINK = P + 'criteria_link';
+    var link = new GlideRecord(LINK);
+    if (!link.isValid()) fail('table ' + LINK + ' does not exist (React Portal 1.80+ is needed)');
+    if (!link.isValidField('owner_table') || !link.isValidField('owner'))
+        fail(LINK + ' owner fields missing: refusing (the filter would be dropped)');
+    var owners = {};
+    owners[P + 'portal'] = [PID];
+    for (var f = 0; f < found.length; f++) owners[found[f].table] = found[f].ids;
+    var linkTables = ['portal', 'page', 'panel', 'page_variant', 'placement', 'menu_item', 'view_rule'];
+    var linkIds = [];
+    for (var lt = 0; lt < linkTables.length; lt++) {
+        var ownerTable = P + linkTables[lt];
+        var list = owners[ownerTable] || [];
+        var wanted = {};
+        for (var w = 0; w < list.length; w++) wanted[list[w]] = true;
+        for (var c = 0; c < list.length; c += 100) {
+            var lg = new GlideRecord(LINK);
+            lg.addQuery('owner_table', ownerTable);
+            lg.addQuery('owner', 'IN', list.slice(c, c + 100).join(','));
+            lg.query();
+            while (lg.next()) {
+                if (String(lg.getValue('owner_table')) !== ownerTable || !wanted[String(lg.getValue('owner'))])
+                    fail(LINK + ' ' + lg.getUniqueValue() + ' does not belong to forge-f-test: refusing');
+                linkIds.push(lg.getUniqueValue());
+            }
+        }
+    }
+    if (linkIds.length > PER_TABLE_MAX)
+        fail(LINK + ': ' + linkIds.length + ' rows is over the cap of ' + PER_TABLE_MAX);
+    total += linkIds.length;
+    found.unshift({ table: LINK, ids: linkIds });
     if (total + 1 > TOTAL_MAX) fail(total + 1 + ' rows is over the total cap of ' + TOTAL_MAX);
 
     var lines = [

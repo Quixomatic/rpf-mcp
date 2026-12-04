@@ -3,6 +3,12 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.3 (unreleased)
+
+- `test/cleanup-forge-f-test.js` (the forge-f-test acceptance cleanup) deletes the portal's user criteria links from
+  `x_312987_portal_criteria_link` (React Portal 1.80+), found through their owners by `owner_table` + `owner` and
+  re-checked in code, instead of the 14 legacy m2m tables React Portal 1.81 dropped.
+
 ## 1.0.2 (2026-12-02)
 
 - `workspace_behind`: is a workspace behind its instance (one metadata read: changed records, who and when, collisions
