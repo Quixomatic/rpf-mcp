@@ -3,7 +3,7 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## 1.0.4 (unreleased)
+## 1.0.4 (2026-12-04)
 
 - `workspace_types`: the editor types of a local workspace, the same as `rpf types` (rpf-core 1.0.4): `tsconfig.json`
   when missing, `.forge/types/`, and `.forge/deps/` (read-only copies of imported records). `deps: false` stays
