@@ -362,6 +362,52 @@ ok('instructions: FORGE_DRY_RUN is said in both', /FORGE_DRY_RUN/.test(serverIns
     ok('the instructions name workspace_behind', /workspace_behind/.test(serverInstructions(false)));
 }
 
+// Editor types (rpf types parity): workspace_types, and the pull's types / deps switches.
+{
+    const { existsSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const tt: any = TOOLS.find((x) => x.name === 'workspace_types');
+    const props = tt?.inputSchema?.properties || {};
+    ok(
+        'workspace_types: a local write (no instance write), needs the workspace',
+        !!tt && !tt.write && tt.localWrite === true && (tt.inputSchema.required || []).includes('workspace'),
+        tt && tt.inputSchema
+    );
+    ok(
+        'workspace_types has deps, tsconfig and check',
+        props.deps?.type === 'boolean' && props.tsconfig?.type === 'boolean' && props.check?.type === 'boolean',
+        props
+    );
+    const tp: any = TOOLS.find((x) => x.name === 'workspace_pull');
+    ok(
+        'workspace_pull has types and deps',
+        tp?.inputSchema?.properties?.types?.type === 'boolean' && tp?.inputSchema?.properties?.deps?.type === 'boolean'
+    );
+    // Offline: a folder with one component gets its local types (deps: false, no client), then checks as current.
+    const ws = mkdtempSync(join(tmpdir(), 'rpf-mcp-types-'));
+    try {
+        mkdirSync(join(ws, 'components', '@acme', 'card'), { recursive: true });
+        writeFileSync(join(ws, 'components', '@acme', 'card', 'component.json'), '{}\n');
+        writeFileSync(
+            join(ws, 'components', '@acme', 'card', 'main.tsx'),
+            'export default function Card() {\n    return null;\n}\n'
+        );
+        const r: any = await tt.run(null, { workspace: ws, deps: false });
+        ok(
+            'workspace_types (deps: false): tsconfig.json and .forge/types written',
+            r.tsconfig === 'written' &&
+                existsSync(join(ws, 'tsconfig.json')) &&
+                existsSync(join(ws, '.forge', 'types', 'host-kit.d.ts')),
+            r
+        );
+        const c: any = await tt.run(null, { workspace: ws, check: true });
+        ok('workspace_types check: linked, nothing stale', c.tsconfig === 'linked' && c.stale.length === 0, c);
+    } finally {
+        rmSync(ws, { recursive: true, force: true });
+    }
+}
+
 const guides = listGuides();
 ok(
     'the guides are there for the MCP resources (2 skills, SKILL.md each)',

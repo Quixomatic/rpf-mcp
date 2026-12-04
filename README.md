@@ -108,7 +108,7 @@ level, features, your capabilities), the component anatomy, the examples and a r
 | List cells | `list_cell_renderers`, `set_cell_renderer`, `remove_cell_renderer` |
 | Components | `check_component`, `create_component`, `write_component_files`, `edit_component_file`, `get_execution_log` |
 | Themes | `list_themes`, `get_theme`, `create_theme` (from a theme, a brand color with a contrast-safe palette made locally, or pasted shadcn CSS), `update_theme` |
-| Local workspaces | `workspace_pull`, `workspace_status`, `workspace_diff`, `workspace_resolve`, `workspace_rename`, `workspace_check`, `workspace_push` |
+| Local workspaces | `workspace_pull`, `workspace_status`, `workspace_diff`, `workspace_resolve`, `workspace_rename`, `workspace_check`, `workspace_push`, `workspace_types` |
 | `rpf dev` preview | `dev_status`, `dev_stage`, `dev_open`, `dev_act`, `dev_screenshot`, `dev_inspect`, `dev_eval`, `dev_wait_idle`: drive the workspace's running `rpf dev` page like a user, in a read-only browser |
 | References and plans | `ref_list`, `ref_read`, `ref_view`, `ref_add`, `ref_capture`, `ref_compare`, `ref_facts`, `compare_list`, `plan_check_file`, `plan_check`, `reuse_report`, `annotation_list`, `annotation_read` |
 

@@ -8,6 +8,7 @@ import { resolveEntries as workspaceResolve } from '@quixomatic/rpf-core/workspa
 import { push as workspacePush } from '@quixomatic/rpf-core/workspace/push.ts';
 import { check as workspaceCheck } from '@quixomatic/rpf-core/workspace/check.ts';
 import { rename as workspaceRename } from '@quixomatic/rpf-core/workspace/rename.ts';
+import { workspaceTypes } from '@quixomatic/rpf-core/workspace/types.ts';
 import { workspaceDir } from '@quixomatic/rpf-core/workspace/status.ts';
 import { agentPage, devJson, devSend, imageEncoderPage, readDevSession } from '@quixomatic/rpf-core/dev/agent.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
@@ -1358,7 +1359,7 @@ TOOLS.push({
     name: 'workspace_pull',
     description:
         'Component workspaces: give app + components (and no portal) to pull components of one scoped application into a component-only workspace (components/@<ns>/<key>/ only, no portal.mjs; status / check / push work the same and push into that app and update set; a new component is just a new folder with component.json + main.tsx; rpf dev shows the component stage, see dev_stage); in such a folder, workspace_pull with only workspace-level arguments re-syncs every tracked component. Portals: ' +
-        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved). This re-pull is how a workspace catches up when the portal changed on the instance since its base (someone else, another agent, a seed): workspace_behind says whether it is behind; check: true shows what the re-pull would take and the conflicts it would leave, writing nothing.',
+        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved). This re-pull is how a workspace catches up when the portal changed on the instance since its base (someone else, another agent, a seed): workspace_behind says whether it is behind; check: true shows what the re-pull would take and the conflicts it would leave, writing nothing. Every pull also refreshes the editor types (as workspace_types: tsconfig.json when missing, .forge/types, .forge/deps; reported as types).',
     inputSchema: obj(
         {
             portal: PORTAL,
@@ -1423,6 +1424,14 @@ TOOLS.push({
                 type: 'boolean',
                 description:
                     "An existing workspace (out or name): fast-forward its git branch from the upstream (git pull --ff-only: teammates' commits) instead of pulling the instance. Refused when the branch diverged (rebase or merge with git). When workspace_behind shows both git and the instance behind, pull git first, then the instance, then push",
+            },
+            types: {
+                type: 'boolean',
+                description: 'false: skip the editor types refresh after the pull (default true; see workspace_types)',
+            },
+            deps: {
+                type: 'boolean',
+                description: 'false: refresh the editor types without the .forge/deps copies of imported records',
             },
         },
         []
@@ -1523,7 +1532,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'workspace_check',
     description:
-        "Everything a workspace_push would run into, in one report, without writing to the instance: the three-way status (conflicts, conflict markers), Prettier on every changed file, a lint of component code (compiler reserved names exports / module / require; responsive display variants that lose to later widget sheets), optional tsc (tsc: true; .forge/tsconfig.json over the host's runtime and kit types, informational), the instance compiling every changed component with the new files (nothing saved; new components compile on push), and the push dry run itself (references, regions, counters, scope; its planHash can be pushed directly, the same as workspace_push { dryRun: true }). updateSet: true also checks that every record the portal needs (records, criteria links, components, source files, theme, images, plus builds, build assets and deps and the release) is captured in the workspace's update set (needs read access to sys_update_xml, normally admin). ok is true when nothing would stop a push or leave the set incomplete. When the dry run is refused, missingRefs lists the records that point at records the request doesn't create, each page with the unfinished .plans/ phases that mention its route (plannedIn): those are expected while a later phase still has to build the page. warnings (never part of ok) lists components created in the workspace that no .plans/ plan in progress or completed names in its Components table: add them to the plan with a reason, or reuse existing components.",
+        "Everything a workspace_push would run into, in one report, without writing to the instance: the three-way status (conflicts, conflict markers), Prettier on every changed file, a lint of component code (compiler reserved names exports / module / require; responsive display variants that lose to later widget sheets), optional tsc (tsc: true; the workspace's editor config from workspace_types: tsconfig.json, the host's runtime and kit types, the .forge/deps copies; informational), the instance compiling every changed component with the new files (nothing saved; new components compile on push), and the push dry run itself (references, regions, counters, scope; its planHash can be pushed directly, the same as workspace_push { dryRun: true }). updateSet: true also checks that every record the portal needs (records, criteria links, components, source files, theme, images, plus builds, build assets and deps and the release) is captured in the workspace's update set (needs read access to sys_update_xml, normally admin). ok is true when nothing would stop a push or leave the set incomplete. When the dry run is refused, missingRefs lists the records that point at records the request doesn't create, each page with the unfinished .plans/ phases that mention its route (plannedIn): those are expected while a later phase still has to build the page. warnings (never part of ok) lists components created in the workspace that no .plans/ plan in progress or completed names in its Components table: add them to the plan with a reason, or reuse existing components.",
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -1544,9 +1553,35 @@ TOOLS.push({
     ),
     write: false,
     // A report only (readOnlyHint true): Prettier and the lint compare without rewriting, compiles save nothing. Its
-    // only writes are rpf's own bookkeeping under .forge/ (last-plan.json, the tsc config), never workspace files.
+    // only writes are rpf's own bookkeeping under .forge/ (last-plan.json, the tsc types), never workspace files.
     localWrite: false,
     run: (client, args) => workspaceCheck(client, args),
+});
+
+TOOLS.push({
+    name: 'workspace_types',
+    description:
+        "Editor types for a local workspace (the same as `rpf types`; every workspace_pull does it too), so VS Code's TypeScript gives completions, hovers and go to definition on components:*, utilities:* and @portal/runtime imports, and workspace_check { tsc: true } type-checks with the same config. Writes tsconfig.json at the root only when the workspace has none (one line extending .forge/types/tsconfig.base.json; a tsconfig.json of the user's own is never changed: a warning names the extends line to add), .forge/types/ (the compiler options and paths, the host's portal-runtime.d.ts and host-kit.d.ts, the React types) and .forge/deps/<@ns>/<key>/ (read-only copies of the records the components import but the workspace doesn't hold, two import hops, read with the component source read). Read-only on the instance. check: true reports what is stale and writes nothing. Agents read other records with read_component_source and lookup_api; this is for the editor.",
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            deps: {
+                type: 'boolean',
+                description: 'false: local types only (no instance call; .forge/deps left as it is). Default true',
+            },
+            tsconfig: {
+                type: 'boolean',
+                description:
+                    "true: write tsconfig.json even if an earlier init skipped it; false: don't write it (remembered). Never overwrites the user's own",
+            },
+            check: { type: 'boolean', description: 'Report whether the types are current; write nothing' },
+        },
+        ['workspace']
+    ),
+    write: false,
+    // Writes rpf's editor files (tsconfig.json when missing, .forge/types, .forge/deps), never component files.
+    localWrite: true,
+    run: (client, args) => workspaceTypes(client, args),
 });
 
 /** Every write tool gets dryRun in its schema; the instance writes (not switch_app) also take app. */

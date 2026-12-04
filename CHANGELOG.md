@@ -3,6 +3,16 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.4 (unreleased)
+
+- `workspace_types`: the editor types of a local workspace, the same as `rpf types` (rpf-core 1.0.4): `tsconfig.json`
+  when missing, `.forge/types/`, and `.forge/deps/` (read-only copies of imported records). `deps: false` stays
+  offline, `check: true` reports what is stale, `tsconfig` decides the root config. A local write (never the
+  instance).
+- `workspace_pull` refreshes the editor types after the pull (`types: false` skips it, `deps: false` skips the
+  copies); the result reports them as `types`. `workspace_check { tsc: true }` uses the same config.
+- Tests: `test/schema.ts` (the tool's schema, a local run and its check).
+
 ## 1.0.3 (2026-12-04)
 
 - `test/cleanup-forge-f-test.js` deletes the portal's view rules from `x_312987_portal_view_config` (React Portal
