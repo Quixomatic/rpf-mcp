@@ -3,6 +3,11 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.5 (unreleased)
+
+- Tests: `test/auth.ts` waits until the OAuth callback port can be bound again (at most 10 s) instead of a fixed
+  500 ms before the forged-state login.
+
 ## 1.0.4 (2026-12-04)
 
 - `workspace_types`: the editor types of a local workspace, the same as `rpf types` (rpf-core 1.0.4): `tsconfig.json`

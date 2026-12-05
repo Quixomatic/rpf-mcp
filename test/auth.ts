@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { ForgeClient, ForgeError } from '@quixomatic/rpf-core/client.ts';
 import { configProblem, type AuthMode, type Config } from '#src/config.ts';
 import { base64url, loadToken } from '@quixomatic/rpf-core/auth.ts';
@@ -332,8 +333,17 @@ try {
         e && e.code === 'login_required' && !loadToken(code),
         e
     );
-    // A forged redirect with the wrong state is refused (after the first login's server has let go of the port).
-    await Bun.sleep(500);
+    // A forged redirect with the wrong state is refused (after the first login's server has let go of the port:
+    // wait until the port can be bound, at most 10 s, rather than a fixed time).
+    for (const end = Date.now() + 10_000; Date.now() < end; ) {
+        const free = await new Promise<boolean>((done) => {
+            const probe = createServer();
+            probe.once('error', () => done(false));
+            probe.listen(18765, '127.0.0.1', () => probe.close(() => done(true)));
+        });
+        if (free) break;
+        await Bun.sleep(50);
+    }
     authUrl = '';
     const bad = refusal(
         loginWithCode(code, {
