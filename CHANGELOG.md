@@ -3,7 +3,7 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## 1.0.5 (unreleased)
+## 1.0.5 (2026-12-05)
 
 - Tests: `test/auth.ts` waits until the OAuth callback port can be bound again (at most 10 s) instead of a fixed
   500 ms before the forged-state login.
