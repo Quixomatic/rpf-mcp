@@ -3,7 +3,7 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## 1.0.6 (unreleased)
+## 1.0.6 (2026-12-05)
 
 - Lockstep release with the other rpf packages. No changes in this package.
 

@@ -1,6 +1,6 @@
 {
     "name": "@quixomatic/rpf-mcp",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "private": true,
     "description": "Forge MCP server: build React Portal portals and components on ServiceNow from Claude Code or Claude Desktop. Ships inside the rpf CLI as `rpf mcp` (npm i -g @quixomatic/rpf); not published to npm on its own.",
     "keywords": [
