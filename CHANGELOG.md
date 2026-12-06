@@ -3,7 +3,7 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## 1.0.8 (unreleased)
+## 1.0.8 (2026-12-06)
 
 - Lockstep release with the other rpf packages (rpf-core 1.0.8: the `rpf dev` proxy guards; rpf-forge 1.0.8: the mini player). No changes in this package.
 
