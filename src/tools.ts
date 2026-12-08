@@ -585,7 +585,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'lookup_api',
         description:
-            'Exact API reference (signature, params, return type, notes) from the API manifest: a hook or function ("useTableQuery", "@portal/runtime#useServer"), a host-kit module ("components:card", which lists its exports) or export ("components:card#CardTitle"), or a record component ("components:app/record-list"). Components without a manifest entry (other apps\' components, e.g. "x_acme_hr/greeting") come back from their record: exports and option keys (source: describe_component). Use before importing anything.',
+            'Exact API reference (signature, params, return type, notes) from the API manifest: a hook or function ("useTableQuery", "@portal/runtime#useServer"), a host-kit module ("components:card", which lists its exports) or export ("components:card#CardTitle"), or a record component ("components:app/record-list"). On React Portal 1.90+ entries also carry how to use them: `use` (the import and JSX of the Library sample in Studio), `usages` (up to 3 composition examples from seeded components) and `effects` (pure, context, read, ui or write). Components without a manifest entry (other apps\' components, e.g. "x_acme_hr/greeting") come back from their record: exports and option keys (source: describe_component). Use before importing anything.',
         inputSchema: obj({ symbol: { type: 'string', minLength: 1, maxLength: 120 } }, ['symbol']),
         write: false,
         run: (c, a) => lookupApi(c, String(a.symbol)),
@@ -1945,7 +1945,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'search_catalog',
     description:
-        'Search everything you can reuse, by meaning: the host kit (components:button, components:dialog …) and every component record (widgets, primitives, blocks, layouts, utilities), ranked over names, exports, props, option keys, areas and summaries with synonyms ("modal" finds components:dialog, "grid of records" finds app/data-table, "kanban" finds boards). Each hit says how code uses it (import specifier or placed), its exports and option keys, and how often it is placed. Cached per instance version; refresh: true refetches. kind: host-kit or a component kind; area: e.g. lists, forms, dialogs.',
+        'Search everything you can reuse, by meaning: the host kit (components:button, components:dialog …) and every component record (widgets, primitives, blocks, layouts, utilities), ranked over names, exports, props, option keys, areas and summaries with synonyms ("modal" finds components:dialog, "grid of records" finds app/data-table, "kanban" finds boards; React Portal 1.90+ sends its own synonym list, the one the Studio Library searches with). Each hit says how code uses it (import specifier or placed), its exports and option keys, and how often it is placed. Cached per instance version; refresh: true refetches. kind: host-kit or a component kind; area: e.g. lists, forms, dialogs.',
     inputSchema: obj(
         {
             query: { type: 'string', minLength: 1, maxLength: 200 },

@@ -3,6 +3,10 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.9 (unreleased)
+- `lookup_api` and `search_catalog` descriptions mention the new fields from rpf-core: `use`, `usages` and
+  `effects` on manifest entries, and the instance's synonym list (React Portal 1.90+, Studio's Library parity).
+
 ## 1.0.8 (2026-12-06)
 
 - Lockstep release with the other rpf packages (rpf-core 1.0.8: the `rpf dev` proxy guards; rpf-forge 1.0.8: the mini player). No changes in this package.
