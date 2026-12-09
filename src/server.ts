@@ -18,6 +18,8 @@ import { ParityError } from '@quixomatic/rpf-core/plans.ts';
 import { listGuides, readGuide } from '@quixomatic/rpf-core/guides.ts';
 import { TOOLS, toolHost } from './tools.ts';
 import { closeAgentBrowsers } from '@quixomatic/rpf-core/dev/agent.ts';
+import { ActionError } from '@quixomatic/rpf-core/dev/actionability.ts';
+import { TargetError } from '@quixomatic/rpf-core/dev/snapshot.ts';
 import { designThemePrompt } from './themes.ts';
 
 /**
@@ -75,7 +77,7 @@ export function serverInstructions(forceDryRun: boolean | undefined, forge = fal
         "Parity with references: ref_compare compares a reference with a route of the running rpf dev page: when the reference has source (a linked folder, or a capture's dom.html) its exact values come first, with file:line (fix those, don't guess); then the capture's styles.json; then pixels, with one labeled composite image. Record each parity checklist item with plan_check (a look item passes only with evidence: the compare id). reuse_report shows how much of the build reused existing components.",
         'Remote authoring: create_component then write_component_files and fix every compile error; place_component on a page; get_preview to check; get_execution_log for server script errors.',
         'Structure: create_panel / update_panel for side panels, create_variant / update_variant for page variants (one URL, a condition on URL params), set_criteria for audiences (roles and user criteria). For many pages, variants, panels, menus and placements at once, prefer apply_spec: one declarative spec, one plan, idempotent by keys, never deletes.',
-        'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_act to click / type / press, dev_inspect for the accessibility tree, console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
+        'rpf dev (a running local preview of a workspace): dev_status, then dev_open a route, dev_snapshot to read it as lines with refs (@e12; interactive, scoped or as a delta), dev_act to click / type / press (by ref; its observe lists what changed), dev_inspect for console, network and server calls, dev_screenshot. The dev browser is read-only: instance writes from it are refused.',
         'Parallel agents (when you split a build across sub-agents): they share the one workspace, split by ownership. Give each build sub-agent its own component folder (components/@ns/key/**) and its own dev_* page key; portal.mjs, themes/, forge.workspace.json, .plans/ and pushes stay with you, and sub-agents propose page, placement and theme changes in their final report instead of making them. plan_check_file warns about plan items that break this.',
         'Every write accepts dryRun:true and returns exactly what would change. Prefer a dry run before writes to live (active) portals.',
         'Forge creates portals as inactive drafts only; it cannot publish (active: true is refused). Publishing is a Studio action that needs the publish capability, so tell the user to publish the draft in Studio. Nothing is ever deleted: removals deactivate.',
@@ -286,8 +288,16 @@ export async function startServer(config: Config, opts: { name?: string; rpfVers
                 );
             }
             // Local reference errors carry their own code (not_found, bad_path, no_ui_session…).
-            if (e instanceof RefError || e instanceof ParityError)
+            // A target that didn't resolve (snapshot.ts: ref_unknown, ref_stale, not_found), e.g. dev_snapshot's scope.
+            if (e instanceof RefError || e instanceof ParityError || e instanceof TargetError)
                 return text({ error: { code: e.code, message: e.message } }, true);
+            // A refused dev_act (actionability.ts): the reason code, the message naming the element and what is in
+            // the way, and its details (the cover, the click point, the options); nothing was dispatched.
+            if (e instanceof ActionError)
+                return text(
+                    { error: { code: e.code, message: e.message, ...(e.details ? { details: e.details } : {}) } },
+                    true
+                );
             return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
         }
     });

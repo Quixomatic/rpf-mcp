@@ -3,6 +3,28 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.10 (unreleased)
+- `dev_snapshot` (new, read-only): the open dev page as text lines with refs (`- button "Save" [@e12]`), whole page
+  (shadow roots and iframes), with hints for unnamed and look-alike controls. Options: `interactive`, `selector`
+  (scope to every match of a ref or selector), `depth`, `compact`, `modal`, `delta` (only what changed since the
+  last snapshot with the same options), `maxChars` (default 16000; long pages are cut with a note). A new tool
+  rather than a `dev_inspect` option: it returns text with its own options, and `dev_inspect` keeps its JSON
+  sections (console, network, server calls) unchanged.
+- `dev_act` takes refs from `dev_snapshot` as its selector, and its result has `observe`: what the action changed,
+  one line per change with refs for new elements (`~ button "Pause" [@e13] (was: button "Start")`), `unchanged`,
+  or a line saying the page navigated. `observe: false` skips it. The page report is unchanged.
+- The server instructions and `dev_inspect`'s description point to `dev_snapshot` for finding what to click.
+- `dev_act` checks its target before acting (rpf-core `dev/actionability.ts`): a hidden, disabled, off-screen,
+  detached or covered target is refused at once with a coded error (`error.code` `not_visible`, `disabled`,
+  `off_screen`, `covered`, `detached`, `not_found`; `details` carries the cover and the click point), nothing
+  dispatched, instead of a click that "succeeded" on nothing. New actions `fill` (replace a field's value) and
+  `check` / `uncheck`; `type` refuses `not_editable` / `read_only`; `select` also drives ARIA comboboxes and
+  listboxes and refuses `option_not_found` (listing the options), `ambiguous`, `not_selectable`. The result's
+  `action` field reports the element, toggle state, the field's value, `selected` and `warnings` (`value_changed`
+  when a mask or `maxlength` changed typed text, `state_unchanged`). Descriptions updated.
+- A ref or selector that doesn't resolve (`ref_unknown`, `ref_stale`, `not_found`) comes back as a coded error from
+  every dev tool, `dev_snapshot`'s scope included, instead of `client_error`.
+
 ## 1.0.9 (2026-12-08)
 - `lookup_api` and `search_catalog` descriptions mention the new fields from rpf-core: `use`, `usages` and
   `effects` on manifest entries, and the instance's synonym list (React Portal 1.90+, Studio's Library parity).

@@ -11,6 +11,7 @@ import { rename as workspaceRename } from '@quixomatic/rpf-core/workspace/rename
 import { workspaceTypes } from '@quixomatic/rpf-core/workspace/types.ts';
 import { workspaceDir } from '@quixomatic/rpf-core/workspace/status.ts';
 import { agentPage, devJson, devSend, imageEncoderPage, readDevSession } from '@quixomatic/rpf-core/dev/agent.ts';
+import type { ActionResult } from '@quixomatic/rpf-core/dev/actionability.ts';
 import { tokensFromColor, tokensFromCss, layTokens, contrastSummary, type ThemeTokens } from './themes.ts';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
@@ -2358,7 +2359,7 @@ const SELECTOR: Schema = {
     minLength: 1,
     maxLength: 500,
     description:
-        'An element: a CSS selector (it pierces the portal shadow roots), "text=<visible text>" or "role=<role>[name=<accessible name>]"',
+        'An element: a ref from the latest dev_snapshot ("@e12"; the surest way, also inside iframes), a CSS selector (it pierces the portal shadow roots), "text=<visible text>" or "role=<role>[name=<accessible name>]"',
 };
 
 /**
@@ -2551,15 +2552,27 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_act',
     description:
-        'Act on the open dev page like a user: click, double-click, hover, type (into the focused element, or click a selector first), press a key ("Enter", "Escape", "Control+a"), scroll, or select a <select> option; then wait for idle and report. The page stays read-only: writes it triggers are refused by rpf (rpf_read_only) and show in the server-call log.',
+        'Act on the open dev page like a user: click, double-click, hover, type (appends: into the focused field, or click the field given as selector first), fill (replaces the value of the field; "" clears it), check / uncheck (a checkbox, radio or switch, or its label), press a key ("Enter", "Escape", "Control+a"), scroll, or select an option (a native <select>, or an ARIA combobox / listbox: opened, the option clicked, typed into its filter when needed); then wait for idle and report. Before any input the target is checked like a real user would meet it, and the action is refused at once (nothing dispatched) with error.code: not_visible, disabled, off_screen, covered (names the element on top, e.g. a banner or an overlay: close it first), detached, not_found; type / fill: not_editable, read_only; select: option_not_found (lists the options), ambiguous, not_selectable; check: not_checkable. The action field of the result says what happened: the element, checked / pressed for toggles, the value of the field after type / fill, selected for select, and warnings such as value_changed (the page reformatted or cut the text: a mask, maxlength) or state_unchanged. Target elements by a ref from dev_snapshot ("@e12") when you have one. Its observe field lists what the action changed, one line per change (`~ button "Pause" [@e13] (was: button "Start")`, `+ dialog "Confirm" [@e40]`, `- …`, or "unchanged"), with refs for new elements: act on them directly instead of reading the page again. The page stays read-only: writes it triggers are refused by rpf (rpf_read_only) and show in the server-call log.',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
-            action: { type: 'string', enum: ['click', 'dblclick', 'hover', 'type', 'press', 'scroll', 'select'] },
+            action: {
+                type: 'string',
+                enum: ['click', 'dblclick', 'hover', 'type', 'fill', 'check', 'uncheck', 'press', 'scroll', 'select'],
+            },
             selector: SELECTOR,
-            text: { type: 'string', maxLength: 5000, description: 'type: the text; select: the option value or label' },
+            text: {
+                type: 'string',
+                maxLength: 5000,
+                description: 'type / fill: the text; select: the option value or label',
+            },
             key: { type: 'string', maxLength: 40, description: 'press: the key or combination' },
             dy: { type: 'integer', description: 'scroll: pixels down (negative = up)' },
+            observe: {
+                type: 'boolean',
+                description:
+                    'Return what the action changed on the page, one line per change (default true; false skips the two snapshots it takes)',
+            },
             screenshot: { type: 'boolean' },
             ...IMAGE_ARGS,
             verbose: VERBOSE,
@@ -2570,28 +2583,47 @@ TOOLS.push({
     run: async (_c, args) => {
         const { page } = await devPage(args);
         const a = String(args.action);
+        // The observation's baseline: the page right before the action (a failure here never blocks the action).
+        const observing =
+            args.observe !== false &&
+            (await page.observeBaseline().then(
+                () => true,
+                () => false
+            ));
+        // What the action did beyond being dispatched (toggle state, the field's value, warnings). A refused action
+        // throws an ActionError, which the server returns as a coded error (nothing was dispatched).
+        let acted: ActionResult | undefined;
         if (a === 'click') {
             need(args.selector, a, 'selector');
-            await page.click(args.selector);
+            acted = await page.click(args.selector);
         } else if (a === 'dblclick') {
             need(args.selector, a, 'selector');
-            await page.click(args.selector, { clickCount: 2 });
+            acted = await page.click(args.selector, { clickCount: 2 });
         } else if (a === 'hover') {
             need(args.selector, a, 'selector');
-            await page.hover(args.selector);
+            acted = await page.hover(args.selector);
         } else if (a === 'type') {
             need(args.text, a, 'text');
-            await page.type(args.text, args.selector);
+            acted = await page.type(args.text, args.selector);
+        } else if (a === 'fill') {
+            need(args.selector && typeof args.text === 'string', a, 'selector and text');
+            acted = await page.fill(args.selector, args.text);
+        } else if (a === 'check' || a === 'uncheck') {
+            need(args.selector, a, 'selector');
+            acted = await page.check(args.selector, a === 'check');
         } else if (a === 'press') {
             need(args.key, a, 'key');
             await page.press(args.key);
         } else if (a === 'scroll') await page.scroll(args.dy || 400, 0, args.selector);
         else if (a === 'select') {
             need(args.selector && args.text, a, 'selector and text');
-            await page.select(args.selector, args.text);
+            acted = await page.select(args.selector, args.text);
         }
         await page.waitIdle(10000);
-        const full = await page.report();
+        const full: any = await page.report();
+        if (acted && Object.keys(acted).length) full.action = acted;
+        // What changed, one line per change: 'unchanged', the lines, or that the page navigated.
+        if (observing) full.observe = await page.observe().catch((e: any) => `not observed: ${e?.message || e}`);
         const report = args.verbose ? full : compactReport(full);
         return args.screenshot ? withModelImage(report as any, { data: await page.screenshot() }, args, page) : report;
     },
@@ -2635,7 +2667,7 @@ TOOLS.push({
 TOOLS.push({
     name: 'dev_inspect',
     description:
-        'Read the open dev page: the accessibility tree (roles, names, values, states; for finding what to click), the problems overlay, console messages and errors, the network log (method, URL, status, time), the server-call log, record watch channels, and whether it is idle. find: "text=<text>" or a CSS selector, across the portal shadow roots: each match with visible (true / false), its rect and, when hidden, hiddenBy (the element and the reason: display: none, visibility, opacity 0, zero size, clipped, outside the viewport). Text in the DOM is not proof it is visible: use find (or a screenshot) to confirm. Read-only.',
+        'Read the open dev page: the accessibility tree as JSON (roles, names, values, states; dev_snapshot is the smaller text form with refs to act on, use it to find what to click), the problems overlay, console messages and errors, the network log (method, URL, status, time), the server-call log, record watch channels, and whether it is idle. find: "text=<text>" or a CSS selector, across the portal shadow roots: each match with visible (true / false), its rect and, when hidden, hiddenBy (the element and the reason: display: none, visibility, opacity 0, zero size, clipped, outside the viewport). Text in the DOM is not proof it is visible: use find (or a screenshot) to confirm. Read-only.',
     inputSchema: obj(
         {
             workspace: WORKSPACE,
@@ -2669,6 +2701,67 @@ TOOLS.push({
         if (want.has('server')) out.serverLog = r.serverLog;
         if (want.has('amb')) out.amb = r.amb;
         return out;
+    },
+});
+
+TOOLS.push({
+    name: 'dev_snapshot',
+    description:
+        'Read the open dev page as text lines with refs, to find what to click or type into: the accessibility tree of the whole page (portal shadow roots and iframes included), one element per line with nesting, e.g. `- button "Save" [@e12] disabled`, `- textbox "Email" [@e4] required: "a@b.c"`. Pass a ref ("@e12") as dev_act\'s selector: it names exactly that element, also inside an iframe. Refs stay the same while the page lives (same element, same ref; numbers are never reused); after a navigation old refs fail with ref_stale: take a new snapshot. Controls without a name or with the same name as others (row actions, icon buttons) carry a hint: `hint="icon:lucide-trash-2; testid:del-3; in:INC001003 Printer jam"` (icon, image file, test id, name/id attributes, the text of the row or card around it). Keep it small: interactive: true lists only controls; selector scopes to every match of a ref or CSS selector (e.g. one table row or a dialog); depth limits nesting; compact drops unnamed containers. delta: true returns only the lines that changed since the last snapshot with the same options (`+` new, `-` gone, `~` changed) or delta "unchanged". When a modal dialog is open only the dialog is shown (modal: false for the whole page). Long pages are cut at maxChars (default 16000) with a note saying so: scope instead of raising it. Read-only.',
+    inputSchema: obj(
+        {
+            workspace: WORKSPACE,
+            interactive: { type: 'boolean', description: 'Only controls (and the frames and dialogs around them)' },
+            selector: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 500,
+                description:
+                    'Scope: a ref ("@e12") or a selector (CSS through shadow roots, "text=…", "role=…"); every match is shown',
+            },
+            depth: { type: 'integer', minimum: 1, maximum: 50, description: 'The most nesting levels shown' },
+            compact: { type: 'boolean', description: 'Drop unnamed containers and repeated text, shorten long text' },
+            modal: {
+                type: 'boolean',
+                description: 'When a modal dialog is open, show only it (default true)',
+            },
+            delta: {
+                type: 'boolean',
+                description:
+                    'Only what changed since the last snapshot with the same options (the first call returns the full baseline)',
+            },
+            maxChars: {
+                type: 'integer',
+                minimum: 1000,
+                maximum: 200000,
+                description: 'Character budget (default 16000)',
+            },
+        },
+        ['workspace']
+    ),
+    write: false,
+    run: async (_c, args) => {
+        const { page } = await devPage(args);
+        const r = await page.snapshot({
+            interactive: !!args.interactive,
+            selector: args.selector ? String(args.selector) : undefined,
+            depth: args.depth,
+            compact: !!args.compact,
+            modal: args.modal,
+            delta: !!args.delta,
+            maxChars: args.maxChars,
+        });
+        return {
+            url: r.url,
+            title: r.title,
+            ...(r.delta ? { delta: r.delta, changes: r.changes } : {}),
+            ...(r.modal ? { modal: true } : {}),
+            ...(r.cut ? { cut: true } : {}),
+            lines: r.lines,
+            refs: r.refs,
+            ...(r.frames ? { frames: r.frames } : {}),
+            snapshot: r.text,
+        };
     },
 });
 
@@ -2708,7 +2801,11 @@ TOOLS.push({
 
 // Every tool that drives the page takes the page key (dev_status and dev_stage read the server, not a page).
 for (const t of TOOLS)
-    if (['dev_open', 'dev_act', 'dev_screenshot', 'dev_inspect', 'dev_eval', 'dev_wait_idle'].includes(t.name))
+    if (
+        ['dev_open', 'dev_act', 'dev_screenshot', 'dev_inspect', 'dev_snapshot', 'dev_eval', 'dev_wait_idle'].includes(
+            t.name
+        )
+    )
         (t.inputSchema as any).properties.page = PAGE_KEY;
 
 /* ---------------- Visual comparison and the parity checklist (.plans/forge-portal-builder.md §9, B6) ---------------- */
