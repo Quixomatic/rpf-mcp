@@ -5,6 +5,8 @@ every release round gives all of them the same version.
 
 ## 1.0.11 (unreleased)
 
+- Lockstep release with the other rpf packages. No changes in this package.
+
 ## 1.0.10 (2026-12-09)
 - `dev_snapshot` (new, read-only): the open dev page as text lines with refs (`- button "Save" [@e12]`), whole page
   (shadow roots and iframes), with hints for unnamed and look-alike controls. Options: `interactive`, `selector`
