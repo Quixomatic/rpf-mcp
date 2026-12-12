@@ -12,6 +12,7 @@ every release round gives all of them the same version.
   on React Portal.
 - `switch_app` and `create_portal` require `updateSet` when `app` is a global application or plain Global (checked
   against the instance's authoring list; nothing is sent without it), so a switch never leaves Global Default current.
+  The refusal answers with code `needs_app_update_set`, the same code the instance uses (it was `client_error`).
 - `workspace_pull` takes `namespace` for a new workspace; `scaffold_component` gives a bare key the workspace's
   namespace. Test: `test/apps.ts`.
 

@@ -298,7 +298,10 @@ export async function startServer(config: Config, opts: { name?: string; rpfVers
                     { error: { code: e.code, message: e.message, ...(e.details ? { details: e.details } : {}) } },
                     true
                 );
-            return text({ error: { code: 'client_error', message: String((e as Error).message || e) } }, true);
+            // Local refusals may carry their own code (switch_app / create_portal: needs_app_update_set); keep it so
+            // the answer matches the instance's refusal.
+            const own = e && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : '';
+            return text({ error: { code: own || 'client_error', message: String((e as Error).message || e) } }, true);
         }
     });
 
