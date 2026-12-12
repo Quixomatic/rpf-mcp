@@ -80,10 +80,19 @@ Keep the env file out of version control.
 
 - **Your roles apply.** Every call runs as you, and the instance checks your Studio role per operation.
 - **Writes follow the application scope.** Editing a record needs your current application (the application picker)
-  to be the record's app; new portals, components and themes land in the current app, never Global; a portal's pages,
-  placements and menus follow the portal's app. Otherwise the write answers `wrong_scope` with the owning app.
-  `switch_app` changes the picker (optionally with an update set); every write also takes an optional `app`, and the
-  instance refuses the write unless that app is current.
+  to be the record's app; new portals, components and themes land in the current app; a portal's pages, placements
+  and menus follow the portal's app. Otherwise the write answers `wrong_scope` with the owning app. `switch_app`
+  changes the picker (optionally with an update set); every write also takes an optional `app`, and the instance
+  refuses the write unless that app is current.
+- **Three kinds of owner.** A scoped application, a global application (an app whose scope name is `global`) or plain
+  Global (no application). Tools name an application by its sys_id, `global` for plain Global, or a scope name only
+  one app has; a name several apps share answers `ambiguous_app` with the candidates. Global applications and plain
+  Global need a named in-progress update set of theirs (they have no Default set; Global Default is refused):
+  `switch_app` and `create_portal` require `updateSet` for them, and other writes answer `needs_app_update_set`
+  without one. Their server scripts run as ES5, and their components take a namespace of their own. Scoped and global
+  applications get a dependency on React Portal on their first write (dry runs show it as `dependency`). An admin can
+  turn either Global kind off (`x_312987_portal.scopes.allow_global_apps`, `x_312987_portal.scopes.allow_plain_global`):
+  writes then answer `kind_disabled`.
 - **Dry run everywhere.** Every write tool accepts `dryRun: true`. The instance validates everything (roles,
   references, regions, option keys, and a full compile of component files) and returns exactly what would change. The
   real write runs the same prepared arguments, so the plan and the result can't drift.

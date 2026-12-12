@@ -1,5 +1,13 @@
 import type { ForgeClient } from '@quixomatic/rpf-core/client.ts';
 import { COMPONENT_KEY_RE, COMPONENT_KINDS, COMPONENT_NAMESPACE_RE } from '@quixomatic/rpf-core/create/component-id.ts';
+import {
+    ambiguousMessage,
+    appLabel,
+    findApp,
+    isGlobalKind,
+    withKind,
+    type AppLike,
+} from '@quixomatic/rpf-core/apps.ts';
 import { pull as workspacePull } from '@quixomatic/rpf-core/workspace/pull.ts';
 import { status as workspaceStatus } from '@quixomatic/rpf-core/workspace/status.ts';
 import { behind as workspaceBehind } from '@quixomatic/rpf-core/workspace/behind.ts';
@@ -69,6 +77,7 @@ import {
     resolveNewComponentId,
     scaffoldComponent,
     workspaceAppScope,
+    workspaceNamespace,
     workspaceReactPortal,
 } from '@quixomatic/rpf-core/create/scaffold.ts';
 
@@ -149,6 +158,60 @@ const ROUTE = {
 };
 
 const write = (op: string) => (client: ForgeClient, args: any) => client.post(`/write/${op}`, args);
+
+/** How tools name an application, for every `app` / `targetApp` description. */
+const APP_REF =
+    'An application: its sys_id, "global" for plain Global (no application), or a scope name exactly one app holds. Global applications all have the scope name "global": name them by sys_id (a shared name is refused with ambiguous_app, listing the candidates)';
+
+/**
+ * The authoring application a tool argument names, with its kind (from `/apps?list=authoring`, derived on older
+ * instances), or null when the list doesn't hold it (the instance then decides). A name several apps share throws
+ * `ambiguous_app` with the candidates, like the instance does.
+ * @param client the profile's client
+ * @param ref the argument: sys_id, `global` or a scope name
+ * @returns the app row, or null
+ */
+async function authoringApp(client: ForgeClient, ref: string): Promise<AppLike | null> {
+    let rows: AppLike[] = [];
+    try {
+        rows = (((await client.get('/apps', { list: 'authoring' })) as any).apps || []) as AppLike[];
+    } catch {
+        return null;
+    }
+    const found = findApp(rows, ref);
+    if (found.ambiguous)
+        throw Object.assign(new Error(ambiguousMessage(ref, found.ambiguous)), {
+            code: 'ambiguous_app',
+            details: { candidates: found.ambiguous },
+        });
+    return found.app ? withKind(found.app) : null;
+}
+
+/**
+ * Refuses a switch or create into a global application or plain Global without a named update set: with none, the
+ * session would keep Global Default current and the instance refuses the writes (needs_app_update_set).
+ * @param client the profile's client
+ * @param tool the tool's name (for the message)
+ * @param ref the app argument
+ * @param updateSet the updateSet argument
+ * @throws `needs_app_update_set` when the app is a Global kind and no set was given
+ */
+export async function requireSetForGlobalKinds(
+    client: ForgeClient,
+    tool: string,
+    ref: string,
+    updateSet: unknown
+): Promise<void> {
+    if (!ref) return;
+    const app = await authoringApp(client, ref);
+    if (!app || !isGlobalKind(app) || (typeof updateSet === 'string' && updateSet.trim())) return;
+    throw Object.assign(
+        new Error(
+            `${tool}: ${appLabel(app)} has no Default update set of its own: pass updateSet (a named in-progress set of it, sys_id or exact name), so the writes don't land in Global Default. create_update_set makes one.`
+        ),
+        { code: 'needs_app_update_set' }
+    );
+}
 
 const PANEL = Ref('Side panel as "portalSlug:key" (e.g. "sp:help"), a key with portal, or sys_id');
 const VARIANT = Ref('Page variant as "portalSlug:route#key" (e.g. "crm:record#quote") or sys_id');
@@ -298,7 +361,7 @@ async function legacySwitch(c: ForgeClient, app: string, dryRun: boolean) {
         const found = await c.get('/apps', { scope: app }).catch(() => null);
         id = found && found.id ? found.id : '';
     }
-    if (!id) throw new Error(`Unknown application "${app}": give its scope name or sys_id`);
+    if (!id) throw new Error(`Unknown application "${app}": give its sys_id (or a scope name only one app has)`);
     if (dryRun) return { dryRun: true, legacy: true, from: before.scope && before.scope.currentApp, to: id };
     await c.switchApp(id);
     const after = await c.get('/context');
@@ -416,7 +479,7 @@ export const TOOLS: Tool[] = [
     {
         name: 'get_context',
         description:
-            "Who you are on the instance (user, Studio capabilities: author = component code, design = portals/pages/placements/themes), the application scope (scope.currentApp: the user's application picker; scope.authoringApp: where new portals, components and themes land, null when it's Global), and the instance URL. Call first. Any app can own portals, components and themes (list_portals / list_components / list_themes show each one's app): editing a record needs its app to be current, so call switch_app first when it isn't.",
+            "Who you are on the instance (user, Studio capabilities: author = component code, design = portals/pages/placements/themes), the application scope (scope.currentApp: the user's application picker; scope.authoringApp: where new portals, components and themes land, with its kind (scoped, global-app, global = plain Global, react-portal) and display label; null with a readOnlyReason when the current app can't take them, such as a kind an admin switched off), and the instance URL. Call first. Any app can own portals, components and themes (list_portals / list_components / list_themes show each one's app): editing a record needs its app to be current, so call switch_app first when it isn't.",
         inputSchema: obj({}),
         write: false,
         run: (c) => c.get('/context'),
@@ -424,15 +487,16 @@ export const TOOLS: Tool[] = [
     {
         name: 'switch_app',
         description:
-            "Switch the user's current application (their application picker) to an app by scope name (e.g. \"x_acme_crm\") or sys_id, optionally with an update set of that app (updateSet: sys_id or exact name; default: the set the user last used for that app, else the app's default set). Needed before editing a record of another app, or to create portals, components and themes in that app. The instance writes the user's own current-application and update-set preferences, so the switch sticks for the following Forge calls. It applies to the USER'S WHOLE SESSION, their browser included (its next page load follows): tell the user, and switch back when done if they want. Returns what is current afterwards (app, update set), verified by a fresh get_context: check verified.",
+            'Switch the user\'s current application (their application picker) to an app by sys_id, "global" (plain Global) or a unique scope name (e.g. "x_acme_crm"), optionally with an update set of that app (updateSet: sys_id or exact name; default: the set the user last used for that app, else the app\'s default set). A global application (scope name "global", named by sys_id) or plain Global REQUIRES updateSet: a named in-progress set of it (they have no Default set of their own, and Global Default is refused). Needed before editing a record of another app, or to create portals, components and themes in that app. The instance writes the user\'s own current-application and update-set preferences, so the switch sticks for the following Forge calls. It applies to the USER\'S WHOLE SESSION, their browser included (its next page load follows): tell the user, and switch back when done if they want. Returns what is current afterwards (app, update set), verified by a fresh get_context: check verified.',
         inputSchema: obj(
             {
-                app: { type: 'string', minLength: 1, maxLength: 100, description: 'Scope name or sys_app sys_id' },
+                app: { type: 'string', minLength: 1, maxLength: 100, description: APP_REF },
                 updateSet: {
                     type: 'string',
                     minLength: 1,
                     maxLength: 100,
-                    description: 'An in-progress update set of that app: sys_id or exact name (optional)',
+                    description:
+                        'An in-progress update set of that app: sys_id or exact name (optional for scoped apps; required, and never a Default set, for global applications and plain Global)',
                 },
             },
             ['app']
@@ -440,6 +504,7 @@ export const TOOLS: Tool[] = [
         write: true,
         run: async (c, a) => {
             const app = String(a.app || '').trim();
+            await requireSetForGlobalKinds(c, 'switch_app', app, a.updateSet);
             const body: Record<string, unknown> = { app, dryRun: !!a.dryRun };
             if (a.updateSet) body.updateSet = String(a.updateSet).trim();
             let res: any;
@@ -893,14 +958,16 @@ export const TOOLS: Tool[] = [
                     minLength: 1,
                     maxLength: 100,
                     description:
-                        "The owning application (scope name or sys_app sys_id); with updateSet, the create switches to that app and set for this request only and restores the user's picker before answering (the dry run doesn't switch). Without it: the user's current application",
+                        'The owning application. ' +
+                        APP_REF +
+                        ". With updateSet, the create switches to that app and set for this request only and restores the user's picker before answering (the dry run doesn't switch). Without it: the user's current application. The dry run's plan shows the dependency on React Portal the app gets (dependency: create, raise or none; none for plain Global)",
                 },
                 updateSet: {
                     type: 'string',
                     minLength: 1,
                     maxLength: 100,
                     description:
-                        'An in-progress update set of app (sys_id or exact name) that captures the new records',
+                        'An in-progress update set of app (sys_id or exact name) that captures the new records. Required, and never a Default set, when app is a global application or plain Global',
                 },
                 chrome: {
                     type: 'object',
@@ -951,7 +1018,10 @@ export const TOOLS: Tool[] = [
             ['name', 'slug']
         ),
         write: true,
-        run: write('create_portal'),
+        run: async (c, a) => {
+            await requireSetForGlobalKinds(c, 'create_portal', String(a.app || '').trim(), a.updateSet);
+            return c.post('/write/create_portal', a);
+        },
     },
     {
         name: 'update_portal',
@@ -1359,8 +1429,8 @@ export const TOOLS: Tool[] = [
 TOOLS.push({
     name: 'workspace_pull',
     description:
-        'Component workspaces: give app + components (and no portal) to pull components of one scoped application into a component-only workspace (components/@<ns>/<key>/ only, no portal.mjs; status / check / push work the same and push into that app and update set; a new component is just a new folder with component.json + main.tsx; rpf dev shows the component stage, see dev_stage); in such a folder, workspace_pull with only workspace-level arguments re-syncs every tracked component. Portals: ' +
-        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved). This re-pull is how a workspace catches up when the portal changed on the instance since its base (someone else, another agent, a seed): workspace_behind says whether it is behind; check: true shows what the re-pull would take and the conflicts it would leave, writing nothing. Every pull also refreshes the editor types (as workspace_types: tsconfig.json when missing, .forge/types, .forge/deps; reported as types).',
+        'Component workspaces: give app + components (and no portal) to pull components of one application (scoped, a global application or plain Global) into a component-only workspace (components/@<ns>/<key>/ only, no portal.mjs; status / check / push work the same and push into that app and update set; a new component is just a new folder with component.json + main.tsx; rpf dev shows the component stage, see dev_stage); in such a folder, workspace_pull with only workspace-level arguments re-syncs every tracked component. Portals: ' +
+        'Bring a portal into a local workspace folder (<workspaces folder>/<name>/, the app-pack layout: portal.mjs, components/@<ns>/<key>/, themes/, assets/) plus its manifest forge.workspace.json (the base state of every record, committed) and the gitignored .forge/ (base snapshot). Read-only on the instance. Any portal of a scoped application, a global application or plain Global, React Portal-owned ones included (sp, crm…: their records belong to React Portal, so reconcile edits after upgrades; only the React Portal components the portal uses are pulled). The workspaces folder is the folder the server was started in (or the apps/ folder it is configured with). A new or empty folder is a fresh pull; a folder with files but no manifest is adopted (nothing overwritten: the instance becomes the base and the local differences are reported); a folder with a manifest is re-synced three-way (instance changes taken, local changes kept, conflicts left local with the instance copy in .forge/conflicts/ for workspace_resolve; records deleted on the instance are removed locally; records removed locally are restored unless keepRemoved). This re-pull is how a workspace catches up when the portal changed on the instance since its base (someone else, another agent, a seed): workspace_behind says whether it is behind; check: true shows what the re-pull would take and the conflicts it would leave, writing nothing. Every pull also refreshes the editor types (as workspace_types: tsconfig.json when missing, .forge/types, .forge/deps; reported as types).',
     inputSchema: obj(
         {
             portal: PORTAL,
@@ -1368,7 +1438,9 @@ TOOLS.push({
                 type: 'string',
                 maxLength: 100,
                 description:
-                    'Component workspaces (no portal): the owning scoped application (scope name or sys_id); never Global or React Portal',
+                    'Component workspaces (no portal): the owning application (never React Portal). ' +
+                    APP_REF +
+                    '. A global application or plain Global also needs updateSet (a named set) and a component namespace of its own (rpf init --component --namespace)',
             },
             components: {
                 type: 'array',
@@ -1391,7 +1463,13 @@ TOOLS.push({
                 type: 'string',
                 maxLength: 200,
                 description:
-                    "The in-progress update set of the portal's app that pushes will write into (name or sys_id). Needed on the first pull unless the folder's portal.mjs names one",
+                    "The in-progress update set of the portal's app that pushes will write into (name or sys_id). Needed on the first pull unless the folder's portal.mjs names one. Global applications and plain Global: a named set (Default sets are not offered)",
+            },
+            namespace: {
+                type: 'string',
+                pattern: '^[a-z][a-z0-9_-]{0,39}$',
+                description:
+                    "A new workspace: the component namespace it records (forge.workspace.json namespace), which a bare key in scaffold_component takes. Give one for a global application or plain Global (no unique scope name); not a React Portal namespace (app, sn, global, …) or another app's scope name",
             },
             ignore: {
                 type: 'array',
@@ -1599,7 +1677,9 @@ for (const t of TOOLS) {
             type: 'string',
             maxLength: 100,
             description:
-                "The application this write is meant for (scope name or sys_id). The instance refuses it (wrong_scope) unless that app is the user's current application, so nothing lands in whatever app the picker happens to be on. Default: the current application. Records keep their own app: editing one needs its app to be current (switch_app).",
+                'The application this write is meant for. ' +
+                APP_REF +
+                ". The instance refuses it (wrong_scope) unless that app is the user's current application, so nothing lands in whatever app the picker happens to be on; a global application or plain Global also needs a named update set of it current (needs_app_update_set: switch_app with updateSet). Default: the current application. Records keep their own app: editing one needs its app to be current (switch_app).",
         };
     t.inputSchema.properties = props;
 }
@@ -1743,7 +1823,7 @@ TOOLS.push({
         if (!existsSync(join(dir, 'forge.workspace.json')))
             throw new Error(`${args.workspace} is not a workspace (no forge.workspace.json)`);
         const scope = workspaceAppScope(dir);
-        const id = resolveNewComponentId(String(args.id), scope);
+        const id = resolveNewComponentId(String(args.id), scope, workspaceNamespace(dir));
         if (id.problem) throw new Error(id.problem);
         const r = await scaffoldComponent(dir, {
             id: id.uid,
