@@ -3,6 +3,13 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.14 (unreleased)
+
+- **`portal.mjs` is read as data** (rpf-core): the workspace tools refuse code in it, with the line and column, and never
+  run it.
+- `annotation_list` is newest first by when they were saved, and `annotation_read` says when a record was saved from the
+  `rpf dev` page, to be checked with the user.
+
 ## 1.0.13 (2026-12-12)
 
 - **Portals in global applications and plain Global.** Every `app` / `targetApp` description says how to name an
