@@ -3,6 +3,11 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.15 (unreleased)
+
+- **Git and Prettier run nothing a project names** (rpf-core): the workspace tools use your own git settings, and a
+  workspace's Prettier configuration only when it is plain data, with a note when one was left out.
+
 ## 1.0.14 (2026-12-15)
 
 - **`portal.mjs` is read as data** (rpf-core): the workspace tools refuse code in it, with the line and column, and never
