@@ -3,6 +3,11 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
+## 1.0.16 (unreleased)
+
+- Lockstep release with the other rpf packages. No changes in this package (Forge's approvals are Forge's own gate;
+  the MCP tools are unchanged).
+
 ## 1.0.15 (2026-12-15)
 
 - **Git and Prettier run nothing a project names** (rpf-core): the workspace tools use your own git settings, and a
