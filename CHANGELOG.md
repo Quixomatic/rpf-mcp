@@ -3,7 +3,7 @@
 All notable changes to @quixomatic/rpf-mcp. The public rpf packages are released in lockstep:
 every release round gives all of them the same version.
 
-## 1.0.16 (unreleased)
+## 1.0.16 (2026-12-29)
 
 - Lockstep release with the other rpf packages. The MCP tools are unchanged (Forge's approvals are Forge's own gate).
 - **`auth login` in the browser can't be cancelled or crashed by another page** (from rpf-core): only the redirect with
