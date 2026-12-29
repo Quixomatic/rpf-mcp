@@ -355,9 +355,21 @@ try {
         })
     );
     for (let i = 0; i < 50 && !authUrl; i++) await Bun.sleep(20);
-    await fetch('http://127.0.0.1:18765/callback?code=x&state=forged').catch(() => {});
+    const forged = await fetch('http://127.0.0.1:18765/callback?code=x&state=forged').catch(() => null);
+    const foreignError = await fetch('http://127.0.0.1:18765/callback?error=access_denied').catch(() => null);
+    let settled = false;
+    bad.then(() => (settled = true));
+    await Bun.sleep(50);
+    ok(
+        'oauth-code: a forged redirect (wrong state, or an error without the state) is ignored and the wait goes on',
+        forged?.status === 400 && foreignError?.status === 400 && !settled,
+        [forged?.status, foreignError?.status, settled]
+    );
+    // The instance's own error comes back with the sign-in's state and ends the wait.
+    const realState = authUrl ? new URL(authUrl).searchParams.get('state') : '';
+    await fetch(`http://127.0.0.1:18765/callback?error=access_denied&state=${realState}`).catch(() => {});
     e = await bad;
-    ok('oauth-code: state mismatch refused', e && e.code === 'oauth_state', e);
+    ok('oauth-code: the instance error with the right state is reported', e && e.code === 'oauth_denied', e);
 
     /* ---- the workspace engine's extra reads use the same sign-in ---- */
     const rows = await new ForgeClient(cfg('apikey', { apiKey: 'apikey-123' })).tableRead('sys_update_xml', '', [

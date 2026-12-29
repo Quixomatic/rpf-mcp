@@ -5,8 +5,9 @@ every release round gives all of them the same version.
 
 ## 1.0.16 (unreleased)
 
-- Lockstep release with the other rpf packages. No changes in this package (Forge's approvals are Forge's own gate;
-  the MCP tools are unchanged).
+- Lockstep release with the other rpf packages. The MCP tools are unchanged (Forge's approvals are Forge's own gate).
+- **`auth login` in the browser can't be cancelled or crashed by another page** (from rpf-core): only the redirect with
+  the sign-in's own state ends the wait.
 
 ## 1.0.15 (2026-12-15)
 
